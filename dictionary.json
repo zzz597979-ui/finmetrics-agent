@@ -1,0 +1,186 @@
+{
+  "sales.csv": {
+    "source": "mini-harness-deck/sample_data/sales.csv",
+    "fields": {
+      "date": "销售日期",
+      "region": "地区",
+      "product": "产品",
+      "units": "销售件数",
+      "unit_price": "每件单价",
+      "revenue": "收入金额"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "21af77946190af258df354ec9a61297fc2c46f71d3e728cda1f0529fe9ae861d"
+  },
+  "index_jan.csv": {
+    "source": "TRD_Index.xlsx · sheet1 标题后跳过两行说明，取 2023 年 1 月两指数",
+    "fields": {
+      "Indexcd": "六位指数代码(000001上证综指、000300沪深300)",
+      "Trddt": "交易日",
+      "Clsindex": "收盘指数点数",
+      "Retindex": "日回报率(小数)"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "29bfd287acfb2aa12d340293f5d425e2488cbfc5d574504f6854af08f0b86c2d"
+  },
+  "d1_wage.csv": {
+    "source": "OLS回归习题集/数据/d1_wage.csv",
+    "fields": {
+      "id": "样本编号",
+      "log_wage": "工资自然对数",
+      "wage": "工资(原单位)",
+      "educ": "教育年数",
+      "exper": "工作经验年数",
+      "age": "年龄(年)",
+      "female": "女性指示",
+      "urban": "城镇指示",
+      "parent_edu": "父母教育指标",
+      "ability": "能力指标"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "08f6de61c2ca20d6ee8d0452c69fca47d9e11f37ed9dc59b62bca36b80540c3a"
+  },
+  "d2_hetero.csv": {
+    "source": "OLS回归习题集/数据/d2_hetero.csv",
+    "fields": {
+      "id": "样本编号",
+      "y": "模拟因变量",
+      "x": "核心解释变量",
+      "w": "控制变量",
+      "sector": "类别编码"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "0c60f6668be8ef34dc5ecedd9f69a052d899369570f4f604f8e7ffae1ae91288"
+  },
+  "d3_panel.csv": {
+    "source": "OLS回归习题集/数据/d3_panel.csv",
+    "fields": {
+      "firm_id": "企业编号",
+      "year": "年期编号",
+      "y": "模拟因变量",
+      "x": "核心解释变量",
+      "size": "企业规模指标",
+      "cap_int": "资本强度指标"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "cb673fb44c5943f9ea088712867f4313e8f5013d9f777cf972aaa7ffba3799b6"
+  },
+  "d4_interaction.csv": {
+    "source": "OLS回归习题集/数据/d4_interaction.csv",
+    "fields": {
+      "id": "样本编号",
+      "y": "模拟因变量",
+      "treat": "处理指示",
+      "z_raw": "原始调节变量",
+      "z_c": "中心化调节变量",
+      "female": "女性指示",
+      "treat_x_zc": "处理与中心化变量乘积"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "d0f72f27539ed24c51bf06f777d32f9025889b670d2d2427a942c9e1b7620ec8"
+  },
+  "d5_collinear.csv": {
+    "source": "OLS回归习题集/数据/d5_collinear.csv",
+    "fields": {
+      "id": "样本编号",
+      "y": "模拟因变量",
+      "x1": "解释变量1",
+      "x2": "解释变量2",
+      "x3": "解释变量3",
+      "x4": "解释变量4"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "b9d27d86f1be95f978642604730d1a8f3664bf48a65d40ca51bacb04b8c8d18e"
+  },
+  "d6_badcontrol.csv": {
+    "source": "OLS回归习题集/数据/d6_badcontrol.csv",
+    "fields": {
+      "id": "样本编号",
+      "Y": "模拟结果",
+      "D": "处理强度",
+      "U": "模拟潜在因素",
+      "C": "候选控制变量"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "3cc826a030e7cf2ab0762a7b9b0d2a25b484d1561cade9f2b91bc8fcd9cf9228"
+  },
+  "city_panel.csv": {
+    "source": "房地产与消费分析/数据/city_panel.csv",
+    "fields": {
+      "period": "年月",
+      "freq": "频率",
+      "citycode": "城市代码",
+      "city": "城市名称",
+      "hpi": "房价指数",
+      "hpi_new": "新房指数",
+      "hpi_2nd": "二手房指数",
+      "land": "土地指标",
+      "land_res": "住宅用地指标",
+      "rent": "租金指标",
+      "rent_res": "住宅租金指标",
+      "pm": "原表pm字段",
+      "ym": "月份标识",
+      "g_new": "新房同比对数变化(小数)",
+      "g_2nd": "二手房同比对数变化(小数)",
+      "g_rent": "租金同比对数变化(小数)",
+      "treat_city": "试点城市指示",
+      "post": "主政策期指示",
+      "post2": "备选政策期指示",
+      "did": "原表交互项",
+      "ymstr": "年月字符串",
+      "mon": "日历月",
+      "evt": "相对月份"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "24d83784583686ba3f380f4a6925a0dc373c576000e4147a69b62c55d6c90ba8"
+  },
+  "prov_panel.csv": {
+    "source": "房地产与消费分析/数据/prov_panel.csv",
+    "fields": {
+      "period": "年月",
+      "freq": "频率",
+      "flag": "原表标记",
+      "provcode": "省级代码",
+      "prov": "省级名称",
+      "cpi": "CPI",
+      "cpi_urb": "城镇CPI",
+      "cpi_rur": "农村CPI",
+      "rpi": "零售价格指数",
+      "rpi_urb": "城镇零售价格指数",
+      "rpi_rur": "农村零售价格指数",
+      "ym": "月份标识",
+      "g_cpi": "CPI同比对数变化(小数)",
+      "g_rpi": "零售价格同比对数变化(小数)",
+      "g_cpi_urb": "城镇CPI同比对数变化(小数)",
+      "treat_prov": "试点省级单位指示",
+      "post": "主政策期指示",
+      "post2": "备选政策期指示",
+      "did": "原表交互项",
+      "ymstr": "年月字符串",
+      "mon": "日历月",
+      "evt": "相对月份"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "fe664817d227920374e27ce58e2864c3e50fca96222b6d264bbb31370512aa83"
+  },
+  "new_home.csv": {
+    "source": "city_panel.csv 教学拆表 A",
+    "fields": {
+      "citycode": "城市代码",
+      "ymstr": "年月",
+      "g_new": "新房同比对数变化(小数)"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "755ff762ef9af7887abdb87800136617600751f13cfeed40fbab923ccdd94d36"
+  },
+  "used_home.csv": {
+    "source": "city_panel.csv 教学拆表 B",
+    "fields": {
+      "citycode": "城市代码",
+      "ymstr": "年月",
+      "g_2nd": "二手房同比对数变化(小数)"
+    },
+    "notes": "空单元格为缺失，指示变量 1 表示是、0 表示否。模拟变量按原表单位。代码按文本处理。",
+    "sha256": "a19748b883c0cc03fbd1887d1776bc25c2953bbeb8cd090b757b3bb421d62dca"
+  }
+}

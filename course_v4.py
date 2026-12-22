@@ -1,0 +1,124 @@
+"""V4 题库与受限的数据工具。只加载题目、数据及中性字段说明。"""
+import hashlib
+import json
+import pandas as pd
+import numpy as np
+from metrics import ROOT, load, tables, fit
+
+
+def read_json(name):
+    return json.loads((ROOT / name).read_text(encoding="utf8"))
+
+
+BANK = {t["qid"]: t for t in read_json("bank_v4.json")}
+DICT = read_json("dictionary.json")
+
+
+def digest(p):
+    return hashlib.sha256(p.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+
+
+def dictionary(paths):
+    result = {}
+    for name, path in paths.items():
+        fields = list(load(path).columns)
+        if name in DICT and path.parent == ROOT / "data":
+            meta = DICT[name]
+            if fields != list(meta["fields"]) or digest(path) != meta["sha256"]:
+                raise ValueError(f"{name} 与课程数据版本不一致")
+            result[name] = meta
+        else:
+            result[name] = {"fields": fields}
+    return result
+
+
+def resolve(qid):
+    t = BANK[qid]
+    paths = tables(allowed=t["files"])
+    missing = set(t["files"]) - paths.keys()
+    if missing:
+        raise ValueError("缺少课程数据，请运行 prepare_v4.py：" + str(sorted(missing)))
+    return t, dictionary(paths)
+
+
+EXTRA = """
+可补充下列 op。每次调用必须含 file。可用 where、exclude 字典按列与值等于或不等于筛选。
+schema 返回字段用于检查缺列。audit 用 keys 数组检查联合键，cols 指定统计列，by 数组分组，
+可选 extreme 为数值列名返回极值记录，双表左连接审计加 right 文件名及 dedup 布尔值（先对右表整行去重）。
+series 用 cols=[时间列,收盘列,日收益列]、by=[代码列] 计算首尾点数、区间收益、波动、日收益相关等。
+describe 可用于取范围。多问必须覆盖全部输出，涉及两个回归时应分别拟合。
+"""
+
+
+def execute(paths, call):
+    frame = load(paths[call["file"]])
+    for kind in ("where", "exclude"):
+        for col, val in call.get(kind, {}).items():
+            mask = frame[col].astype(str).eq(str(val))
+            frame = frame[mask if kind == "where" else ~mask]
+    if frame.empty:
+        raise ValueError("筛选后无样本")
+    op = call["op"]
+    if op == "schema":
+        return {"fields": list(frame.columns)}
+    if op not in ("audit", "series"):
+        return fit(frame, call)
+    cols = call.get("cols", [])
+    by = call.get("by", [])
+    keys = call.get("keys", [])
+    if op == "series":
+        dt, price, ret = cols
+        group, = by
+        if frame.duplicated([group, dt]).any() or frame[group].nunique() > 12:
+            raise ValueError("时间键重复或组数超限")
+        out = {}
+        for code, part in frame.sort_values(dt).groupby(group):
+            p, v = part[price], part[ret].dropna()
+            if len(v) < 2 or (p <= 0).any() or p.isna().any():
+                raise ValueError("价格或回报样本不足")
+            ratio = p.iloc[-1] / p.iloc[0]
+            out[str(code)] = dict(start=part[dt].iloc[0], end=part[dt].iloc[-1],
+                first=float(p.iloc[0]), last=float(p.iloc[-1]), n=len(p), returns=len(v),
+                simple=float(ratio-1), log=float(np.log(ratio)), compound=float((1+v).prod()-1),
+                mean=float(v.mean()), std=float(v.std()), annual=float(v.std()*np.sqrt(252)),
+                se=float(v.sem()), minimum=float(v.min()), worst=part.loc[v.idxmin(), dt])
+        wide = frame.pivot(index=dt, columns=group, values=ret).dropna()
+        return dict(groups=out, common=len(wide), corr=wide.corr().to_dict())
+    result = {"n": len(frame), "missing": frame.isna().sum().to_dict()}
+    if keys:
+        def inspect(df):
+            return dict(rows=len(df), unique=len(df.drop_duplicates(keys)),
+                        examples=df.loc[df.duplicated(keys),keys].head(4).to_dict("records"))
+        result["left"] = inspect(frame)
+        if call.get("right"):
+            right = load(paths[call["right"]])
+            result["right"] = inspect(right)
+            if call.get("dedup"):
+                right = right.drop_duplicates()
+            # 汇总键频次，避免真的生成多对多连接的大表。
+            left_n = frame.groupby(keys, dropna=False).size()
+            right_n = right.groupby(keys, dropna=False).size().reindex(left_n.index, fill_value=0)
+            result.update(right_used=len(right), unmatched=int(left_n[right_n==0].sum()),
+                          inner=int(left_n @ right_n), left_join=int(left_n @ right_n.clip(lower=1)))
+    def summary(part):
+        result = {"n": len(part)}
+        for c in cols:
+            v = part[c].dropna()
+            info = {"unique": v.nunique(), "missing": len(part)-len(v)}
+            if len(v) and pd.api.types.is_numeric_dtype(v):
+                info.update(total=float(v.sum()), mean=float(v.mean()), median=float(v.median()),
+                            min=float(v.min()), max=float(v.max()))
+            if v.nunique() <= 8:
+                info["values"] = list(map(str, v.unique()))
+            result[c] = info
+        return result
+    result["summary"] = summary(frame)
+    if by:
+        groups = frame.groupby(by, dropna=False)
+        if groups.ngroups > 150:
+            raise ValueError("分组超过 150 组")
+        result["groups"] = {str(k): summary(part) for k, part in groups}
+    if call.get("extreme"):
+        c = call["extreme"]
+        result["maximum"] = frame[frame[c]==frame[c].max()].head(10).to_dict("records")
+    return result

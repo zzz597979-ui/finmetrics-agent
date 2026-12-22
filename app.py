@@ -4,6 +4,7 @@ import json,webbrowser,sys,mimetypes,desk
 from agent import config,run,dump
 from metrics import ROOT,location,tables
 from pathlib import Path
+from course_v4 import BANK,resolve
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self,obj,status=200):
@@ -32,6 +33,8 @@ class Handler(BaseHTTPRequestHandler):
                         self.send_header('Content-Type',mimetypes.guess_type(str(file))[0] or 'application/octet-stream')
                         self.send_header('Cache-Control','no-store')
                         self.end_headers();self.wfile.write(file.read_bytes());return
+                if u.path=='/api/bank':return self.reply(list(BANK.values()))
+                if u.path=='/api/task':return self.reply(resolve(parse_qs(u.query)['qid'][0]))
                 if u.path=='/api/history':return self.reply(desk.history())
                 if u.path=='/api/report':return self.reply(desk.report())
                 if u.path=='/':return self.reply((ROOT/'index.html').read_bytes())
@@ -55,6 +58,9 @@ class Handler(BaseHTTPRequestHandler):
                 if mode!='offline' and (not model or not base or model!=mode):raise ValueError('请在本机配置模型')
                 if u.path=='/api/config':return self.reply(dict(model=mode))
                 if u.path=='/api/chat':
+                    if body.get('qid'):
+                        task,_=resolve(body['qid'])
+                        return self.reply(run(task['question'],allowed=task['files'],live=mode!='offline',logdir=ROOT/'logs'/'preview',tag='V4_'+task['qid']))
                     q=body['messages'][-1]['content'].strip()
                     if not q:raise ValueError('问题不能为空')
                     return self.reply(run(q,body.get('dir') or '',live=mode!='offline',logdir=ROOT/'logs'/'preview'))

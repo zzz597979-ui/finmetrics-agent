@@ -23,7 +23,7 @@ def tables(folder="", allowed=None):
 def load(path):
     if path.stat().st_size > 15_000_000:
         raise ValueError("CSV 超过 15 MB")
-    return pd.read_csv(path,encoding="utf-8-sig")
+    return pd.read_csv(path,encoding="utf-8-sig",dtype={"Indexcd":str})
 
 def fit(frame, spec):
     op=spec['op']

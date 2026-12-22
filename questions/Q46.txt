@@ -1,0 +1,2 @@
+﻿Q46　使用 d1_wage.csv，带截距回归 log_wage ~ educ + exper + exper² + female + urban，长模型另加 ability。将两组 educ 系数换算为精确百分比（各保留两位小数），给出短模型回报率与长模型回报率之比。
+请读取随题提供的数据计算，给出可核查的过程。

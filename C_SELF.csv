@@ -1,0 +1,13 @@
+﻿qid,system,model,data_file,status,score,reason,answer_path,seconds,tokens,cost,currency,version
+Q11,SELF,,d1_wage.csv,待测,,,answers/SELF/Q11.txt,,,,,V3
+Q12,SELF,,d1_wage.csv,待测,,,answers/SELF/Q12.txt,,,,,V3
+Q13,SELF,,d1_wage.csv,待测,,,answers/SELF/Q13.txt,,,,,V3
+Q14,SELF,,d1_wage.csv,待测,,,answers/SELF/Q14.txt,,,,,V3
+Q17,SELF,,,待测,,,answers/SELF/Q17.txt,,,,,V3
+Q19,SELF,,,待测,,,answers/SELF/Q19.txt,,,,,V3
+Q20,SELF,,,待测,,,answers/SELF/Q20.txt,,,,,V3
+Q21,SELF,,,待测,,,answers/SELF/Q21.txt,,,,,V3
+Q25,SELF,,,待测,,,answers/SELF/Q25.txt,,,,,V3
+Q26,SELF,,,待测,,,answers/SELF/Q26.txt,,,,,V3
+Q29,SELF,,,待测,,,answers/SELF/Q29.txt,,,,,V3
+Q31,SELF,,,待测,,,answers/SELF/Q31.txt,,,,,V3

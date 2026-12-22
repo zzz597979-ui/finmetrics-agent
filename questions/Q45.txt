@@ -1,0 +1,2 @@
+﻿Q45　使用 d1_wage.csv，带截距回归 log_wage ~ educ + exper + exper² + female + urban，长模型另加 ability。用未取整的估计值求短模型减长模型的 educ 系数差（4 位小数），与理论偏误 0.0908 比较。
+请读取随题提供的数据计算，给出可核查的过程。

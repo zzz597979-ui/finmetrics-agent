@@ -1,0 +1,2 @@
+﻿Q55　用 d4_interaction.csv 拟合带截距的 y ~ treat + z_raw + treat:z_raw + female。报告 treat 主效应，并结合 z_raw 的样本范围解释其局限。
+请读取随题提供的数据计算，给出可核查的过程。

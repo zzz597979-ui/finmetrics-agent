@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.key
+*.pem
+answers/
+logs/
+version.json
+*.tmp
+grades.tmp
+.DS_Store

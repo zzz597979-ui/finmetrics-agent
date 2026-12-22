@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mini Harness</title>
+<style>
+  :root { --bg:#f7f8fa; --panel:#fff; --line:#e6e8eb; --text:#1d2129; --sub:#86909c; --pri:#2f6fed; --code:#282c34; }
+  * { box-sizing:border-box; }
+  body { margin:0; height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--text);
+         font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+  header { display:flex; align-items:center; gap:10px; padding:12px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+  .brand { font-weight:600; font-size:15px; margin-right:auto; }
+  .chip { max-width:46vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:6px 12px; border:1px solid var(--line);
+          border-radius:16px; background:var(--panel); cursor:pointer; color:var(--sub); }
+  .chip:hover { border-color:var(--pri); color:var(--pri); }
+  .icon { border:1px solid var(--line); background:var(--panel); width:32px; height:32px; border-radius:50%; cursor:pointer; font-size:15px; }
+  .icon:hover { border-color:var(--pri); }
+  #modelSel { max-width:200px; padding:6px 10px; border:1px solid var(--line); border-radius:16px; background:var(--panel);
+              outline:none; cursor:pointer; color:var(--text); font:inherit; }
+  #modelSel:hover { border-color:var(--pri); }
+  #localFields { display:flex; flex-direction:column; gap:12px; }
+  .models { max-height:150px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:4px; }
+  .box .mrow { display:flex; flex-direction:row; align-items:center; gap:8px; padding:5px 8px; border-radius:6px;
+               cursor:pointer; font-size:13px; color:var(--text); }
+  .box .mrow:hover { background:#eef3ff; }
+  .box .mrow input { width:auto; }
+  main { flex:1; overflow-y:auto; padding:20px; display:flex; flex-direction:column; gap:14px; }
+  .hint { color:var(--sub); text-align:center; margin:auto; max-width:560px; line-height:1.9; }
+  .msg { max-width:78%; padding:10px 14px; border-radius:12px; white-space:pre-wrap; word-break:break-word; }
+  .user { align-self:flex-end; background:var(--pri); color:#fff; border-bottom-right-radius:2px; }
+  .assistant { align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:2px; }
+  details { margin-top:8px; background:#fbfbfc; border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+  summary { cursor:pointer; color:var(--sub); font-size:12px; }
+  pre { margin:8px 0; padding:10px; background:var(--code); color:#dcdfe4; border-radius:6px; overflow-x:auto;
+        font:12px/1.5 Consolas,monospace; white-space:pre-wrap; }
+  pre.out { background:#f2f5f8; color:#333; border:1px solid var(--line); }
+  footer { display:flex; gap:8px; padding:12px 16px; background:var(--panel); border-top:1px solid var(--line); }
+  textarea { flex:1; resize:none; padding:10px 12px; border:1px solid var(--line); border-radius:10px; outline:none;
+             font:inherit; max-height:140px; }
+  textarea:focus { border-color:var(--pri); }
+  button { font:inherit; }
+  #send { padding:0 22px; border:none; border-radius:10px; background:var(--pri); color:#fff; cursor:pointer; }
+  #send:disabled { opacity:.5; cursor:not-allowed; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.35); display:flex; align-items:center; justify-content:center; z-index:9; }
+  .modal.hidden { display:none; }
+  .box { width:min(560px,92vw); background:var(--panel); border-radius:14px; padding:18px; display:flex; flex-direction:column; gap:12px;
+         box-shadow:0 12px 40px rgba(0,0,0,.18); }
+  .box h3 { margin:0; font-size:15px; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .end { justify-content:flex-end; }
+  .row button, .box > button { padding:7px 14px; border:1px solid var(--line); border-radius:8px; background:var(--panel); cursor:pointer; }
+  .row button.primary, .box > button.primary { background:var(--pri); border-color:var(--pri); color:#fff; }
+  .box input, .box select { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; outline:none; }
+  .box input:focus, .box select:focus { border-color:var(--pri); }
+  .box label { display:flex; flex-direction:column; gap:5px; font-size:12px; color:var(--sub); }
+  .dirlist { height:230px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:4px; }
+  .dir { padding:7px 10px; border-radius:6px; cursor:pointer; }
+  .dir:hover { background:#eef3ff; color:var(--pri); }
+  #pathInput { flex:1; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Mini Harness</div>
+  <select id="modelSel" title="当前模型"></select>
+  <button id="dirBtn" class="chip" title="选择工作文件夹">📁 <span id="dirLabel">未选择（默认程序目录）</span></button>
+  <button id="cfgBtn" class="icon" title="模型设置">⚙</button>
+</header>
+
+<main id="chat">
+  <div class="hint">选择一个工作文件夹，然后用自然语言提问。<br>
+  示例：读取 sample_data/sales.csv，对 revenue 做描述性统计（均值、中位数、标准差、分位数、最大最小值）。</div>
+</main>
+
+<footer>
+  <textarea id="input" rows="1" placeholder="输入问题，Enter 发送，Shift+Enter 换行"></textarea>
+  <button id="send">发送</button>
+</footer>
+
+<div id="dirModal" class="modal hidden">
+  <div class="box">
+    <h3>选择工作文件夹</h3>
+    <div class="row">
+      <button id="upBtn">↑ 上一级</button>
+      <input id="pathInput" placeholder="或直接输入绝对路径，如 D:\data">
+      <button id="goBtn">前往</button>
+    </div>
+    <div id="dirList" class="dirlist"></div>
+    <div class="row end">
+      <button id="dirCancel">取消</button>
+      <button id="dirOk" class="primary">使用此文件夹</button>
+    </div>
+  </div>
+</div>
+
+<div id="cfgModal" class="modal hidden">
+  <div class="box">
+    <h3>模型设置</h3>
+    <label>提供方
+      <select id="provider">
+        <option value="ollama">本地 Ollama</option>
+        <option value="online">在线 API（OpenAI 兼容）</option>
+      </select>
+    </label>
+    <div id="localFields">
+      <label>本地模型（可勾选多个）
+        <div id="modelList" class="models"></div>
+      </label>
+      <div class="row">
+        <input id="newModel" placeholder="手动添加模型名，如 qwen3.8:27b">
+        <button id="addModel">添加</button>
+      </div>
+      <label>当前使用<select id="activeModel"></select></label>
+    </div>
+    <label id="onlineModelRow">模型<input id="model" placeholder="gpt-4o-mini"></label>
+    <label>API Base<input id="apiBase" placeholder="http://localhost:11434"></label>
+    <label id="keyRow">API Key<input id="apiKey" type="password" placeholder="sk-..."></label>
+    <div class="row end">
+      <button id="cfgCancel">取消</button>
+      <button id="cfgSave" class="primary">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+let messages = [], dir = localStorage.getItem("mh_dir") || "", busy = false, browsePath = "";
+
+async function api(url, opt) {
+  const r = await fetch(url, opt);
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+  return d;
+}
+
+function setDirLabel() {
+  $("#dirLabel").textContent = dir || "未选择（默认程序目录）";
+  $("#dirBtn").title = dir || "选择工作文件夹";
+}
+setDirLabel();
+
+function bubble(role, text, steps) {
+  const el = document.createElement("div");
+  el.className = "msg " + role;
+  el.innerHTML = esc(text);
+  if (steps && steps.length) {
+    const box = document.createElement("details");
+    let html = "<summary>Python 执行过程（" + steps.length + " 步，点击展开）</summary>";
+    for (const s of steps) {
+      html += "<pre>" + esc(s.code) + "</pre><pre class='out'>" + esc(s.output) + "</pre>";
+    }
+    box.innerHTML = html;
+    el.appendChild(box);
+  }
+  $("#chat").appendChild(el);
+  $("#chat").scrollTop = $("#chat").scrollHeight;
+  return el;
+}
+
+async function send() {
+  const text = $("#input").value.trim();
+  if (!text || busy) return;
+  busy = true; $("#send").disabled = true;
+  $("#input").value = "";
+  if (!messages.length) $("#chat").querySelector(".hint")?.remove();
+  bubble("user", text);
+  messages.push({ role: "user", content: text });
+  const pending = bubble("assistant", "思考中…");
+  try {
+    const res = await api("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dir: dir || undefined, messages })
+    });
+    messages.push({ role: "assistant", content: res.reply });
+    pending.replaceWith(bubble("assistant", res.reply, res.steps));
+  } catch (e) {
+    pending.replaceWith(bubble("assistant", "❌ " + e.message));
+  } finally {
+    busy = false; $("#send").disabled = false; $("#input").focus();
+  }
+}
+
+$("#send").onclick = send;
+$("#input").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+});
+
+/* ---------- 文件夹选择 ---------- */
+async function loadDirs(p) {
+  const d = await api("/api/dirs?path=" + encodeURIComponent(p || ""));
+  browsePath = d.path;
+  $("#pathInput").value = d.path;
+  const list = $("#dirList");
+  list.innerHTML = "";
+  for (const name of d.dirs) {
+    const item = document.createElement("div");
+    item.className = "dir";
+    item.textContent = "📁 " + name;
+    item.onclick = () => loadDirs(d.path ? d.path.replace(/[\\/]+$/, "") + "/" + name : name);
+    list.appendChild(item);
+  }
+  if (!d.dirs.length) list.innerHTML = "<div class='dir' style='color:#86909c'>（无子文件夹）</div>";
+  $("#upBtn").onclick = () => loadDirs(d.parent || "");
+}
+
+$("#dirBtn").onclick = () => { $("#dirModal").classList.remove("hidden"); loadDirs(dir).catch(e => alert(e.message)); };
+$("#dirCancel").onclick = () => $("#dirModal").classList.add("hidden");
+$("#goBtn").onclick = () => loadDirs($("#pathInput").value.trim()).catch(e => alert(e.message));
+$("#pathInput").addEventListener("keydown", e => { if (e.key === "Enter") $("#goBtn").click(); });
+$("#dirOk").onclick = () => {
+  dir = browsePath;
+  localStorage.setItem("mh_dir", dir);
+  setDirLabel();
+  $("#dirModal").classList.add("hidden");
+};
+
+/* ---------- 模型设置 ---------- */
+let cfg = null;
+
+async function refreshHeader() {
+  try {
+    cfg = await api("/api/config");
+    const names = cfg.provider === "ollama"
+      ? (cfg.models && cfg.models.length ? cfg.models : [cfg.model])
+      : [cfg.model];
+    const sel = $("#modelSel");
+    sel.innerHTML = names.map(m => `<option value="${esc(m)}" ${m === cfg.model ? "selected" : ""}>${esc(m)}</option>`).join("");
+    sel.onchange = async () => {
+      await api("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model: sel.value }) });
+      cfg.model = sel.value;
+    };
+  } catch (e) { /* 后端未就绪时忽略 */ }
+}
+
+function checkedModels() {
+  return [...$("#modelList").querySelectorAll("input:checked")].map(i => i.value);
+}
+
+function syncActive(preferred) {
+  const sel = $("#activeModel");
+  const cur = preferred || sel.value;
+  const names = checkedModels();
+  sel.innerHTML = names.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+  if (names.includes(cur)) sel.value = cur;
+}
+
+function renderModels(names, selected, active) {
+  const list = $("#modelList");
+  list.innerHTML = "";
+  for (const name of names) {
+    const row = document.createElement("label");
+    row.className = "mrow";
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.value = name; cb.checked = selected.includes(name);
+    cb.onchange = () => syncActive();
+    row.appendChild(cb);
+    row.appendChild(document.createTextNode(name));
+    list.appendChild(row);
+  }
+  syncActive(active);
+}
+
+function toggleKey() {
+  const online = $("#provider").value === "online";
+  $("#localFields").style.display = online ? "none" : "flex";
+  $("#onlineModelRow").style.display = online ? "flex" : "none";
+  $("#keyRow").style.display = online ? "flex" : "none";
+}
+
+async function openCfg() {
+  const c = await api("/api/config");
+  $("#provider").value = c.provider;
+  $("#model").value = c.model;
+  $("#apiBase").value = c.api_base;
+  $("#apiKey").value = c.api_key;
+  const selected = (c.models && c.models.length ? c.models : [c.model]).filter(Boolean);
+  let listed = [];
+  try { listed = await api("/api/models"); } catch (e) { /* Ollama 未启动 */ }
+  renderModels([...new Set([...selected, ...listed])], selected, c.model);
+  toggleKey();
+  $("#cfgModal").classList.remove("hidden");
+}
+
+$("#cfgBtn").onclick = () => openCfg().catch(e => alert(e.message));
+$("#cfgCancel").onclick = () => $("#cfgModal").classList.add("hidden");
+$("#provider").onchange = () => {
+  const local = $("#provider").value === "ollama";
+  $("#apiBase").value = local ? "http://localhost:11434" : "";
+  $("#apiBase").placeholder = local ? "http://localhost:11434" : "https://api.openai.com/v1";
+  toggleKey();
+};
+$("#addModel").onclick = () => {
+  const name = $("#newModel").value.trim();
+  if (!name) return;
+  const names = [...$("#modelList").querySelectorAll("input")].map(i => i.value);
+  if (!names.includes(name)) {
+    renderModels([...names, name], [...checkedModels(), name], name);
+  }
+  $("#newModel").value = "";
+};
+$("#cfgSave").onclick = async () => {
+  const provider = $("#provider").value;
+  const payload = {
+    provider,
+    api_base: $("#apiBase").value.trim(),
+    api_key: $("#apiKey").value.trim()
+  };
+  if (provider === "ollama") {
+    const models = checkedModels();
+    if (!models.length) return alert("请至少勾选一个本地模型");
+    payload.models = models;
+    payload.model = $("#activeModel").value || models[0];
+  } else {
+    payload.model = $("#model").value.trim();
+  }
+  try {
+    await api("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    $("#cfgModal").classList.add("hidden");
+    await refreshHeader();
+  } catch (e) { alert(e.message); }
+};
+
+refreshHeader();
+</script>
+</body>
+</html>

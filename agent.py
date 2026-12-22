@@ -72,29 +72,45 @@ def summarize(call,r):
         if c in r:lines.append(c+' '+dump(r[c]))
     return '\n'.join(lines)
 
+def select_tables(q, folder="", allowed=None, live=False):
+    available = tables(folder, allowed)
+    # Match whole filenames so e.g. old_wage.csv never selects wage.csv.
+    names = set()
+    remaining = q
+    for name in sorted(available, key=len, reverse=True):
+        pattern = r'(?<![a-zA-Z0-9_.-])' + re.escape(name) + r'(?![a-zA-Z0-9_])'
+        remaining, count = re.subn(pattern, ' ', remaining)
+        if count:
+            names.add(name)
+    names.update(re.findall(r'[\w.-]+\.csv(?![a-zA-Z0-9_])', remaining, re.I))
+    missing = (names | set(filter(None, allowed or []))) - available.keys()
+    if missing:
+        raise ValueError('找不到或无权访问数据文件 ' + ', '.join(sorted(missing)))
+    if names:
+        return {n: p for n, p in available.items() if n in names}
+    return {} if live and allowed is None else available
+
 def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
     start=time.perf_counter()
-    record=dict(question=q,model=config()[1] if live else 'offline',checks=[],errors=[],steps=[],tokens=None,status='运行失败')
+    record=dict(question=q,model=config()[1] if live else 'offline',checks=[],errors=[],retries=0,steps=[],tokens=None,status='运行失败')
     steps=record['steps']
     usage=[]
     def llm(msg):
         value,n=ask(msg);usage.append(n);return value
     try:
-        available=tables(folder,allowed)
-        named={n:p for n,p in available.items() if n in q}
-        if named:available=named
-        elif live and allowed is None:available={}
+        available=select_tables(q,folder,allowed,live)
         if live:
             catalog={n:list(load(p).columns) for n,p in available.items()}
             msgs=[dict(role='system',content=SCHEMA),dict(role='user',content=q+'\n可用字段 '+dump(catalog))]
         for attempt in range(2):
+            record['retries']=attempt
             initial=len(steps)
             raw=''
             try:
                 if live:
                     raw=llm(msgs)
                     plan=json.loads(raw.strip().removeprefix('```json').removesuffix('```'))
-                    if plan.get('text') and not named and (allowed is None or not available):
+                    if plan.get('text') and not available:
                         record['reply']=str(plan['text']);break
                     calls=plan.get('calls',[])
                 else:calls=offline(q,available)
@@ -117,6 +133,8 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
         if not record['reply'].strip():raise ValueError('模型响应为空')
         record['status']='完成'
     except Exception as ex:
+        if not record['errors'] or record['errors'][-1]['error'] != str(ex):
+            record['errors'].append(dict(attempt=0,error=str(ex),plan='',partial=[]))
         record['reply']='运行失败 · '+str(ex)
     if usage and all(n is not None for n in usage):record['tokens']=sum(usage)
     record['seconds']=round(time.perf_counter()-start,3)

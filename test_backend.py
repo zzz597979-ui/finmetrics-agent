@@ -42,6 +42,48 @@ class BackendTests(unittest.TestCase):
             self.assertFalse((root / 'version.json').exists())
             self.assertEqual(before, sheet.read_bytes())
 
+    def test_derived_values(self):
+        diff, = agent.run(question(45))['comparisons']
+        self.assertEqual(diff['term'], 'educ')
+        self.assertAlmostEqual(diff['short_minus_long'], 0.087370047146)
+        pct, = agent.run(question(49))['comparisons']
+        self.assertEqual(pct['term'], 'x')
+        self.assertAlmostEqual(pct['reference_minus_classic_pct'], 31.4781005845)
+
+    def test_separate_calls(self):
+        spec = dict(file='demo.csv', op='ols', y='income', x=['age'])
+        a = (spec, {'estimates': {'classic': {'age': {'se': 3}}}})
+        b = (spec, {'estimates': {'HC2': {'age': {'se': 4}}}})
+        q = '常规标准误相对 HC2 低估多少？'
+        pct, = agent.comparison_values(q, [b, a])
+        self.assertEqual(pct['reference_minus_classic_pct'], 25)
+        self.assertFalse(agent.comparison_values(q, [a, (dict(spec, y='price'), b[1])]))
+
+    def test_effective_method_preserves_raw_input(self):
+        call = dict(op='ols', se=['classic'], cluster='unit')
+        payload = agent.answer_payload('聚类', [(call, {'estimates': {'cluster': {}}})], [])
+        self.assertNotIn('classic', payload)
+        self.assertIn('"se_methods":["cluster"]', payload)
+        self.assertEqual(call['se'], ['classic'])
+
+    def test_interval_and_bp_details(self):
+        import json
+        def result(i):
+            record = agent.run(question(i))
+            self.assertEqual(record['status'], '完成')
+            return json.loads(record['steps'][0]['output'])
+        peak = result(47)
+        details = peak['peak_details']
+        self.assertEqual(details['se_method'], 'classic')
+        self.assertAlmostEqual(details['delta_se'], 0.68760519856, places=8)
+        center, low, high = peak['peak']
+        self.assertAlmostEqual(high - center, details['critical'] * details['delta_se'])
+        self.assertAlmostEqual(center - low, details['margin'])
+        bp = result(50)
+        self.assertEqual(bp['BP']['df'], 2)
+        self.assertAlmostEqual(bp['BP']['LM'], bp['BP']['aux_R2'] * bp['n'])
+        self.assertAlmostEqual(bp['BP']['LM'], 110.709446047, places=7)
+
     def test_two_models_and_peak(self):
         short = dict(op='ols', y='log_wage', x=['educ','exper','exper:exper','female','urban'])
         long = dict(short, x=short['x'] + ['ability'])

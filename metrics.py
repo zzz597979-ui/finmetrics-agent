@@ -100,11 +100,13 @@ def fit(frame, spec):
             i,j=terms.index(c)+1,terms.index(c+":"+c)+1
             a,h=b[i],b[j]
             grad=np.array([-1/(2*h),a/(2*h*h)])
-            margin=1.96*np.sqrt(grad@cov[np.ix_([i,j],[i,j])]@grad)
+            delta_se=np.sqrt(grad@cov[np.ix_([i,j],[i,j])]@grad)
+            margin=1.96*delta_se
+            out["peak_details"]={"se_method":method,"delta_se":delta_se,"critical":1.96,"margin":margin}
             out["peak"]=[-a/(2*h),-a/(2*h)-margin,-a/(2*h)+margin]
     if spec.get("bp"):
         u=e**2
         lm=n*(1-np.sum((u-z@(pinv@u))**2)/np.sum((u-u.mean())**2))
-        out["BP"]={"LM":lm,"p":stats.chi2.sf(lm,k-1)}
+        out["BP"]={"aux_R2":lm/n,"df":k-1,"LM":lm,"p":stats.chi2.sf(lm,k-1)}
     if not out["estimates"]:raise ValueError("需要至少一种标准误")
     return out

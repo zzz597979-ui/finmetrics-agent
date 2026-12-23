@@ -45,6 +45,7 @@ EXTRA = """
 可补充下列 op。每次调用必须含 file。可用 where、exclude 字典按列与值等于或不等于筛选。
 schema 返回字段用于检查缺列。audit 用 keys 数组检查联合键，cols 指定统计列，by 数组分组，
 可选 extreme 为数值列名返回极值记录，双表左连接审计加 right 文件名及 dedup 布尔值（先对右表整行去重）。
+分组求和、分组均值、各组和全表合计请用 audit，by 填分组字段、cols 填数值字段。audit 同时返回 groups 与 summary，total 表示数值列合计；describe 仅返回各列的整体描述统计，不能完成分组。示例：{"file":"example.csv","op":"audit","by":["date"],"cols":["revenue"]}。
 series 用 cols=[时间列,收盘列,日收益列]、by=[代码列] 计算首尾点数、区间收益、波动、日收益相关等。
 describe 可用于取范围。多问必须覆盖全部输出，涉及两个回归时应分别拟合。
 """
@@ -114,11 +115,15 @@ def execute(paths, call):
         return result
     result["summary"] = summary(frame)
     if by:
-        groups = frame.groupby(by, dropna=False)
+        groups = frame.groupby(by[0] if len(by)==1 else by, dropna=False)
         if groups.ngroups > 150:
             raise ValueError("分组超过 150 组")
         result["groups"] = {str(k): summary(part) for k, part in groups}
     if call.get("extreme"):
         c = call["extreme"]
-        result["maximum"] = frame[frame[c]==frame[c].max()].head(10).to_dict("records")
+        if not pd.api.types.is_numeric_dtype(frame[c]) or frame[c].notna().sum()==0:
+            raise ValueError(f'{c} 没有可定位的数值极值')
+        maximum = frame[frame[c]==frame[c].max()]
+        if len(maximum)>150:raise ValueError('并列极值记录超过 150 条，请先筛选范围')
+        result["maximum"] = maximum.astype(object).where(pd.notna(maximum),None).to_dict("records")
     return result

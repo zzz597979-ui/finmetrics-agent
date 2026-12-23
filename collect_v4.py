@@ -4,45 +4,28 @@ from pathlib import Path
 import sys
 from course_v4 import BANK
 from records_v4 import OWNERS, FIELDS
+from review_v4 import inspect_returns, phase_tasks
 
 
 def collect(folder, phase):
-    rows = {}
+    folder = Path(folder).resolve()
+    files = {}
     for system, owner in OWNERS.items():
         path = folder/f'{owner}_{system}.csv'
-        with path.open(encoding='utf-8-sig', newline='') as f:
-            reader=csv.DictReader(f)
-            if reader.fieldnames!=FIELDS:
-                raise ValueError(f'{path.name} 表头被改动')
-            for rec in reader:
-                q = rec['qid']
-                if q not in BANK or None in rec or None in rec.values():
-                    raise ValueError(f'{path.name} 题号或列数错误')
-                if rec['status']!='待测':
-                    expected=system+'/'+q+('.json' if system=='SELF' else '.txt')
-                    if rec['answer_path']!=expected or not (folder/expected).is_file() or not (folder/expected).stat().st_size:
-                        raise ValueError(f'{q} 缺少原始记录 {expected}')
-                    if not rec['model'].strip() or not rec['run_id'].strip():
-                        raise ValueError(f'{q} 缺少模型或记录编号')
-                elif rec['score']:
-                    raise ValueError(f'{q} 待测题不可判分')
-                task = BANK[q]
-                key = (q, system)
-                if (key in rows or rec['system']!=system or owner!=rec['owner']
-                    or owner not in task['team'] or rec['version']!='V4'
-                    or task['phase']!=phase or rec['phase']!=str(phase)
-                    or rec['files']!='+'.join(task['files'])):
-                    raise ValueError(f'{path.name} {q} 分工或版本错误、附件变化或重复')
-                s = rec['score']
-                if rec['status'] not in ('待测','完成','运行失败','待复核'):
-                    raise ValueError(f'{key} 状态不合法')
-                if (s not in ('','0','1') or (s=='0' and not rec['reason'].strip())
-                    or (s and rec['status'] in ('待测','待复核'))
-                    or (s=='1' and rec['status']=='运行失败')
-                    or (s and not all(rec[x].strip() for x in ['answer_path','run_id','model']))):
-                    raise ValueError(f'{key} 缺少证据或分数错误')
-                rows[key]=rec
-    if len({rec['run_id'] for rec in rows.values()})!=len(rows):
+        if not path.is_file() or not path.resolve().is_relative_to(folder):
+            raise ValueError(f'缺少记录表 {path.name}')
+        files[path.name] = path.read_text(encoding='utf-8-sig')
+        for task in phase_tasks(phase):
+            name = f'{system}/{task["qid"]}.' + ('json' if system=='SELF' else 'txt')
+            answer = folder / name
+            if answer.is_file() and answer.resolve().is_relative_to(folder):
+                files[name] = answer.read_text(encoding='utf-8-sig')
+    records, issues, _ = inspect_returns(phase, files, include_pending=True)
+    if issues:
+        raise ValueError('\n'.join(issues))
+    rows = {(r['qid'],r['system']): r['row'] for r in records}
+    run_ids = [r['run_id'] for r in rows.values() if r['run_id']]
+    if len(set(run_ids))!=len(run_ids):
         raise ValueError('记录编号重复')
     if len(rows)!=150:
         raise ValueError(f'当前 {len(rows)} 条，应有 150 条')

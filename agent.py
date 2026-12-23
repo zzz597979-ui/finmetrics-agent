@@ -1,4 +1,4 @@
-from checks import validate, grouped_total, explicit_exclusion
+from checks import validate, grouped_total, explicit_exclusion, adjacent_returns_request, sample_scope
 from course_v4 import execute, dictionary, EXTRA
 import json,os,re,time,urllib.request,uuid
 from metrics import ROOT,tables,load,fit
@@ -43,6 +43,10 @@ def offline(q,available,strict=False):
         if by not in cols or value not in cols:
             raise ValueError('分组或汇总字段不存在。可用字段 '+', '.join(cols))
         return [tool('audit',by=[by],cols=[value])]
+    if adjacent_returns_request(q):
+        required=['Indexcd','Trddt','Clsindex','Retindex']
+        if not all(c in cols for c in required):raise ValueError('相邻收益计算需要字段 '+', '.join(required))
+        return [tool('series',cols=required[1:],by=required[:1])]
     extreme=re.search(r'定位\s*`?([A-Za-z_]\w*)`?\s*最大记录',text,flags=re.ASCII)
     if extreme:
         if extreme[1] not in cols:raise ValueError('找不到极值字段 '+extreme[1])
@@ -105,6 +109,12 @@ def offline(q,available,strict=False):
     return [tool('corr' if '相关' in q else 'describe',cols=list(dict.fromkeys(found)))]
 
 def summarize(call,r,question=''):
+    if call['op']=='series' and adjacent_returns_request(question):
+        lines=['每个指数按交易日排序，利用切片内相邻两个收盘价计算简单收益。']
+        for code, stats in r['groups'].items():
+            lines.append(f"{code}：{stats['n']} 个收盘价，相邻收益 {stats['adjacent_returns']} 条，原表 Retindex 非缺失 {stats['returns']} 条。")
+        lines.append('切片内第一天没有前一交易日收盘价，因此相邻计算少一条；原表首日收益可能使用切片外的前一收盘价。')
+        return '\n'.join(lines)
     if call['op']=='schema':
         field=re.search(r'检查是否有名为\s*`?([A-Za-z_]\w*)`?',question,flags=re.ASCII)
         if field:
@@ -190,10 +200,8 @@ def comparison_values(q, fits):
     for call, result in fits:
         if call['op'] != 'ols':
             continue
-        filters = tuple(tuple(sorted((name, str(value)) for name, value in call.get(kind, {}).items()))
-                        for kind in ('where', 'exclude'))
         key = (call['file'], call['y'], tuple(sorted(call.get('fe', []))),
-               call.get('cluster', ''), tuple(sorted(call['x'])), filters)
+               call.get('cluster', ''), tuple(sorted(call['x'])), sample_scope(call))
         groups.setdefault(key, {}).update(result['estimates'])
     values = []
     for key, methods in groups.items():
@@ -229,6 +237,10 @@ def summarize_comparisons(q, contrasts):
         term = item['term']
         if 'short_minus_long' in item:
             lines.append(f"{term} 短模型系数 − 长模型系数 = {item['short_minus_long']:.{digits}f}")
+            theory = re.search(r'理论偏误\s*([+-]?\d+(?:\.\d+)?)', q)
+            if theory:
+                theoretical = float(theory[1])
+                lines.append(f"与理论偏误 {theoretical:.{digits}f} 比较，计算值减理论值为 {item['short_minus_long']-theoretical:.{digits}f}。")
         if 'reference_minus_classic_pct' in item:
             lines.append(f"{term} 常规标准误相对 {item['reference']} 的低估比例 = {item['reference_minus_classic_pct']:.{digits}f}%")
     return '\n'.join(lines)

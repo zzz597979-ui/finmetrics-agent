@@ -8,6 +8,8 @@ from metrics import ROOT,location,tables
 from pathlib import Path
 from course_v4 import BANK,resolve
 from research import Research
+from trial_records import trial_records, summary as trial_summary, export_trials
+from run_v4 import formal_progress
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self,obj,status=200):
@@ -47,6 +49,19 @@ class Handler(BaseHTTPRequestHandler):
                         self.end_headers();self.wfile.write(file.read_bytes());return
                 if u.path=='/api/bank':return self.reply(list(BANK.values()))
                 if u.path=='/api/task':return self.reply(resolve(parse_qs(u.query)['qid'][0]))
+                if u.path=='/api/formal-progress':
+                    if reviewer:return self.reply({'error':'正式运行进度在研究工作区查看'},403)
+                    return self.reply(formal_progress(int(parse_qs(u.query).get('phase',['1'])[0])))
+                if u.path=='/api/trials':
+                    if reviewer:return self.reply({'error':'试跑记录在研究工作区查看'},403)
+                    query=parse_qs(u.query)
+                    records=trial_records(research_store,ROOT/'logs'/'preview',int(query.get('phase',['1'])[0]))
+                    ident=query.get('id',[None])[0]
+                    if ident:
+                        record=next((r for r in records if r['id']==ident),None)
+                        if record is None:raise ValueError('试跑记录不存在，请刷新列表')
+                        return self.reply(record)
+                    return self.reply([trial_summary(r) for r in records])
                 if u.path=='/':return self.reply((ROOT/'index.html').read_bytes())
                 if u.path=='/api/workspace':return self.reply(research_store.listing())
                 if u.path=='/api/datasets/detail':return self.reply(research_store.detail(parse_qs(u.query)['id'][0]))
@@ -84,6 +99,11 @@ class Handler(BaseHTTPRequestHandler):
                 limit=64_000_000 if u.path in ('/api/v4/imports/preview','/api/datasets') else 1_000_000
                 if not 0<size<=limit:raise ValueError('请求长度超限')
                 body=json.loads(self.rfile.read(size))
+                if u.path=='/api/trials/export':
+                    if reviewer:return self.reply({'error':'试跑记录在研究工作区导出'},403)
+                    phase=int(body['phase'])
+                    records=trial_records(research_store,ROOT/'logs'/'preview',phase)
+                    return self.reply(export_trials(records,body.get('ids'),phase))
                 if u.path=='/api/providers/deepseek':
                     if reviewer:return self.reply({'error':'评审工作区仅允许本地试算'},403)
                     key=body.get('key','')

@@ -8,6 +8,49 @@ from agent import run, config, dump
 from course_v4 import BANK, resolve, digest, ROOT
 
 
+def formal_progress(phase, root=ROOT):
+    """Read the local formal batch without running any question or creating files."""
+    if phase not in (1, 2):
+        raise ValueError('请选择有效测评批次')
+    parent = root / 'runs_v4'
+    folder = parent / str(phase) / 'SELF'
+    lock = parent / 'version.json'
+    version = '未建立'
+    model = ''
+    if lock.is_file():
+        try:
+            signature = json.loads(lock.read_text(encoding='utf8'))
+            model = signature['model']
+            files = {p.name: digest(p) for p in [*root.glob('*.py'), root/'bank_v4.json',
+                                                  root/'dictionary.json', root/'requirements.txt']}
+            version = '已冻结' if files == signature['files'] else '版本已变化'
+        except (OSError, ValueError, KeyError, TypeError):
+            version = '版本记录异常'
+    rows = []
+    for task in BANK.values():
+        if task['phase'] != phase or 'A' not in task['team']:
+            continue
+        qid = task['qid']
+        path = folder / (qid + '.json')
+        status = '待执行'
+        if path.is_file():
+            try:
+                result = json.loads(path.read_text(encoding='utf8'))
+                row = record(task, 'SELF', result)
+                status = row['status'] if row['status'] in ('完成', '运行失败') else '记录异常'
+            except (OSError, ValueError, KeyError, TypeError):
+                status = '记录异常'
+        elif path.with_suffix('.pending').exists():
+            status = '待核对'
+        rows.append(dict(qid=qid, skill=task['skill'], status=status))
+    counts = {status: sum(r['status'] == status for r in rows)
+              for status in ('完成', '运行失败', '待核对', '记录异常', '待执行')}
+    if version == '未建立' and any(r['status'] != '待执行' for r in rows):
+        version = '缺少版本锁'
+    return dict(phase=phase, total=len(rows), version=version, model=model, rows=rows, counts=counts,
+                csv_available=(parent / str(phase) / 'A_SELF.csv').is_file())
+
+
 def export(phase, tasks):
     parent=ROOT/'runs_v4'/str(phase)
     rows=[]

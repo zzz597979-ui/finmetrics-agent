@@ -205,6 +205,23 @@ class ReviewTests(unittest.TestCase):
 
 
 class ResearchTests(unittest.TestCase):
+    def test_adjacent_returns_not_confused_with_missing_check(self):
+        from checks import validate
+        with tempfile.TemporaryDirectory() as tmp:
+            w = Research(Path(tmp))
+            c = w.conversation(None, {'datasets':['course:index_jan.csv']})
+            question = BANK['Q88']['question']
+            r = w.turn(c['id'], {'question':question})['turns'][-1]['result']
+            self.assertEqual(r['status'], '完成', r)
+            self.assertEqual(json.loads(r['steps'][0]['code'])['op'], 'series')
+            groups = json.loads(r['steps'][0]['output'])['groups']
+            for code in ('000001','000300'):
+                self.assertIn(f'{code}：16 个收盘价，相邻收益 15 条，原表 Retindex 非缺失 16 条', r['reply'])
+                self.assertEqual(groups[code]['adjacent_returns'], 15)
+                self.assertEqual(groups[code]['returns'], 16)
+            with self.assertRaises(ValueError):
+                validate(question, [dict(op='audit',file='index_jan.csv',cols=[])])
+
     def test_backend_comparisons_in_v4_workspace(self):
         with tempfile.TemporaryDirectory() as tmp:
             w = Research(Path(tmp))
@@ -217,6 +234,8 @@ class ResearchTests(unittest.TestCase):
                 comparison, = result['comparisons']
                 self.assertAlmostEqual(comparison[key], expected)
                 self.assertIn(displayed, result['reply'])
+                if qid == 'Q45':
+                    self.assertIn('理论偏误 0.0908', result['reply'])
                 if qid == 'Q49':
                     self.assertIn('t ', result['reply'])
 

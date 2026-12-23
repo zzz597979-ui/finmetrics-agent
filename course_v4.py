@@ -46,7 +46,7 @@ EXTRA = """
 schema 返回字段用于检查缺列。audit 用 keys 数组检查联合键，cols 指定统计列，by 数组分组，
 可选 extreme 为数值列名返回极值记录，双表左连接审计加 right 文件名及 dedup 布尔值（先对右表整行去重）。
 分组求和、分组均值、各组和全表合计请用 audit，by 填分组字段、cols 填数值字段。audit 同时返回 groups 与 summary，total 表示数值列合计；describe 仅返回各列的整体描述统计，不能完成分组。示例：{"file":"example.csv","op":"audit","by":["date"],"cols":["revenue"]}。
-series 用 cols=[时间列,收盘列,日收益列]、by=[代码列] 计算首尾点数、区间收益、波动、日收益相关等。
+series 用 cols=[时间列,收盘列,日收益列]、by=[代码列] 计算首尾点数、区间收益、波动、日收益相关等。若询问切片内相邻收盘收益条数与原表日收益非缺失条数，使用 series，adjacent_returns 为切片内相邻收盘收益条数，returns 为原表日收益非缺失条数。
 describe 可用于取范围。多问必须覆盖全部输出，涉及两个回归时应分别拟合。
 """
 
@@ -79,7 +79,7 @@ def execute(paths, call):
                 raise ValueError("价格或回报样本不足")
             ratio = p.iloc[-1] / p.iloc[0]
             out[str(code)] = dict(start=part[dt].iloc[0], end=part[dt].iloc[-1],
-                first=float(p.iloc[0]), last=float(p.iloc[-1]), n=len(p), returns=len(v),
+                first=float(p.iloc[0]), last=float(p.iloc[-1]), n=len(p), adjacent_returns=len(p)-1, returns=len(v),
                 simple=float(ratio-1), log=float(np.log(ratio)), compound=float((1+v).prod()-1),
                 mean=float(v.mean()), std=float(v.std()), annual=float(v.std()*np.sqrt(252)),
                 se=float(v.sem()), minimum=float(v.min()), worst=part.loc[v.idxmin(), dt])

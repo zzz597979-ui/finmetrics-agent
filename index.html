@@ -152,10 +152,13 @@
         </div>
         <div class="tabs" id="course-tabs">
           <button data-course-tab="bank" class="active">题库与试跑</button
+          ><button data-course-tab="trials">试跑记录</button
+          ><button data-course-tab="formal">正式测评</button
           ><button data-course-tab="review">三方评分中心</button
           ><button data-course-tab="report">研究结论与导出</button>
         </div>
         <div id="course-bank">
+          <div class="assessment-context"><span class="tag">开发试跑</span><span>单题调试与演示，记录不计入正式成绩。</span><button id="open-formal" class="text-button">查看正式测评 ↗</button></div>
           <details class="research-card" id="research-case">
             <summary>
               <span class="eyebrow">房产税研究案例</span>
@@ -183,6 +186,8 @@
             </div>
           </div>
         </div>
+        <div id="course-trials" hidden></div>
+        <div id="course-formal" hidden></div>
         <div id="course-review" hidden></div>
         <div id="course-report" hidden></div>
       </section>

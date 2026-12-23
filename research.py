@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from agent import dump, offline, run, summarize
+from agent import dump, offline, run, summarize, comparison_values, summarize_comparisons
 from course_v4 import DICT, dictionary, execute
 from checks import validate
 from metrics import ROOT, tables, load
@@ -202,13 +202,19 @@ class Research:
                             raise ValueError('请使用明确的回归公式，例如 y ~ x1 + x2，并注明标准误类型')
                     result['checks'] = validate(question,calls)
                     replies = []
+                    fits = []
                     for call in calls:
                         output = execute({name:path}, call)
+                        fits.append((call,output))
                         result['steps'].append(dict(code=dump(call), output=dump(output)))
                         if call['op']=='audit' and not any(call.get(k) for k in ('by','cols','keys','right','extreme')):
                             replies.append(f"样本 {output['n']} 行，{len(cols)} 列；缺失单元格 {sum(output['missing'].values())} 个。")
                         else:
                             replies.append(summarize(call,output,question))
+                    contrasts = comparison_values(question,fits)
+                    if contrasts:
+                        result['comparisons'] = contrasts
+                        replies.append(summarize_comparisons(question,contrasts))
                     if result.get('parent'):
                         prior = json.loads(t['result']['steps'][-1]['output'])
                         latest = json.loads(result['steps'][-1]['output'])

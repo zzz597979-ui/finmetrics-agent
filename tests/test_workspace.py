@@ -205,6 +205,21 @@ class ReviewTests(unittest.TestCase):
 
 
 class ResearchTests(unittest.TestCase):
+    def test_backend_comparisons_in_v4_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            w = Research(Path(tmp))
+            for qid, name, key, expected, displayed in (
+                    ('Q45', 'd1_wage.csv', 'short_minus_long', 0.087370047146, '0.0874'),
+                    ('Q49', 'd2_hetero.csv', 'reference_minus_classic_pct', 31.4781005845, '31.478101%')):
+                c = w.conversation(None, {'datasets':['course:'+name]})
+                result = w.turn(c['id'], {'question':BANK[qid]['question']})['turns'][-1]['result']
+                self.assertEqual(result['status'], '完成', result)
+                comparison, = result['comparisons']
+                self.assertAlmostEqual(comparison[key], expected)
+                self.assertIn(displayed, result['reply'])
+                if qid == 'Q49':
+                    self.assertIn('t ', result['reply'])
+
     def test_grouped_total_and_related_offline_requests(self):
         with tempfile.TemporaryDirectory() as tmp:
             w=Research(Path(tmp))

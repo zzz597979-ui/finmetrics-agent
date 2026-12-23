@@ -39,6 +39,8 @@
 - `questions/` 是程序当前批量评测使用的 50 道题；`evaluation/` 是 C 已完成的独立 50/100 题 Markdown 题库。两者的编号和数据路径不同，**Markdown 题库尚未自动接入程序**。
 - `data/` 含 7 个随交接包提供的 CSV。使用和对外提交前应复核每份数据的来源与授权。
 - `verify.py` 提供离线数值、权限限制、模拟模型接口与重试检查。运行它会在本机生成 `logs/offline/`，不会改写两张基线记录表。
+- `python -m unittest test_backend -v` 验证回归计划校验、批测预检、重试计数及模型差值。
+- `python pilot_a.py --check` 预检 V3 A 的十道试测题。`试测A_10题.bat` 调用在线模型并保存独立试测记录，`正式测试A.bat` 执行历史 V3 A 的 38 道题，均可能产生 API 费用。V4 正式测评使用上文的 `run_v4.py`。
 
 ## 本地启动
 

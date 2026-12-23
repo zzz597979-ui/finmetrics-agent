@@ -13,7 +13,9 @@ def report():
     for r in rows():
         p=ROOT/'logs'/'formal'/(r['qid']+'.json')
         if p.exists():
-            try:r['retry']=len(json.loads(p.read_text('utf8')).get('errors',[]))
+            try:
+                item=json.loads(p.read_text('utf8'))
+                r['retry']=item.get('retries',len(item.get('errors',[])))
             except ValueError:pass
         records.append(r)
     return dict(**state,rows=records)
@@ -36,7 +38,7 @@ def start(body):
     def worker():
         try:
             batch('A',True,stop)
-            state['message']='已停止，请核对失败和待测项' if any(r['status']=='待测' for r in rows()) else '运行结束，请按统一规则判分'
+            state['message']='已停止，请核对失败和待测项' if any(r['status'] in ('待测','运行失败') for r in rows()) else '运行结束，请按统一规则判分'
         except Exception as e:state['message']=str(e)
         finally:
             state['busy']=False

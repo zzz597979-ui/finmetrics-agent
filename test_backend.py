@@ -58,6 +58,7 @@ class BackendTests(unittest.TestCase):
         pct, = agent.comparison_values(q, [b, a])
         self.assertEqual(pct['reference_minus_classic_pct'], 25)
         self.assertFalse(agent.comparison_values(q, [a, (dict(spec, y='price'), b[1])]))
+        self.assertFalse(agent.comparison_values(q, [a, (dict(spec, where={'age': 20}), b[1])]))
 
     def test_effective_method_preserves_raw_input(self):
         call = dict(op='ols', se=['classic'], cluster='unit')

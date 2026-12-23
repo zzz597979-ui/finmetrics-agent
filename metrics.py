@@ -23,7 +23,7 @@ def tables(folder="", allowed=None):
 def load(path):
     if path.stat().st_size > 15_000_000:
         raise ValueError("CSV 超过 15 MB")
-    return pd.read_csv(path,encoding="utf-8-sig")
+    return pd.read_csv(path,encoding="utf-8-sig",dtype={"Indexcd":str})
 
 def fit(frame, spec):
     op=spec['op']
@@ -42,10 +42,13 @@ def fit(frame, spec):
     if missing: raise ValueError(f"找不到列 {missing}。可用字段为 {', '.join(frame.columns)}")
     if op=="describe":
         if not cols: raise ValueError("请指定统计列")
-        return {c:{**frame[c].describe().to_dict(),"missing":int(frame[c].isna().sum())} for c in cols}
+        return {c:{**{k:(None if pd.isna(v) else v) for k,v in frame[c].describe().to_dict().items()},"missing":int(frame[c].isna().sum())} for c in cols}
     if op=="corr":
         if len(cols)<2: raise ValueError("相关分析至少需要两列")
-        return frame[cols].corr().to_dict()
+        if not all(pd.api.types.is_numeric_dtype(frame[c]) for c in cols):
+            raise ValueError('相关分析的字段必须为数值列')
+        corr=frame[cols].corr()
+        return corr.astype(object).where(pd.notna(corr),None).to_dict()
     df=frame[needed].dropna()
     n=len(df)
     if op=="vif":

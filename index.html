@@ -1,98 +1,224 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FinMetrics · 实证研究工作台</title>
-<link rel="stylesheet" href="/static/katex.min.css"><script src="/static/katex.min.js"></script><script src="/static/contrib/auto-render.min.js"></script>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#183149;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif}header,nav,.row,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{background:#102e43;color:white;padding:15px 5%}header b{font-size:21px;letter-spacing:.4px}header small{color:#89e2cf}nav{background:white;border-bottom:1px solid #d9e3e9;padding:0 5%}button,a,select,input,textarea{font:inherit;color:inherit;border:1px solid #cfdae0;border-radius:8px;padding:7px 14px;background:white;text-decoration:none}button,a,select,summary{cursor:pointer}button:hover,a:hover{border-color:#087f72;color:#087f72}nav button{border:none;border-bottom:3px solid transparent;border-radius:0;padding:14px}nav .on{color:#00685b;border-color:#008971}header select{margin-left:auto;background:#1c4059;border-color:#44667b}.primary,.primary:hover{background:#007567;color:white;border:none}button:disabled{opacity:.45;cursor:wait}main{max-width:1110px;margin:30px auto;padding:0 22px 50px}.panel,article{background:white;border:1px solid #dee5ea;border-radius:14px;padding:22px 26px;margin:15px 0;overflow:auto}h1,h2,h3,p{margin:0 0 10px}h1{font-size:26px}h2{font-size:19px}h3{font-size:16px}small,.muted,footer{color:#586f80;font-size:13px}.push{margin-left:auto}textarea{width:100%;margin:12px 0 4px;resize:vertical;min-height:105px}textarea:focus{outline:2px solid #55b4a3}.sample{flex:1;text-align:left;min-width:175px;padding:14px;border-left:4px solid #008771;font-weight:600}.sample small{display:block;font-weight:400}.tag{background:#e3f5ef;color:#006452;border-radius:6px;font-size:13px;padding:4px 9px}details{padding:10px 0}summary{color:#156458;font-weight:600}pre,code{font:13px/1.6 Consolas,monospace;background:#eef3f6;white-space:pre-wrap;overflow-wrap:anywhere;padding:3px 5px;border-radius:5px}pre{padding:15px}table{width:100%;border-collapse:collapse;font:14px/1.6 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;border-block:2px solid #29445a;margin:12px 0}td,th{padding:8px;text-align:right;white-space:nowrap}td:first-child,th:first-child{text-align:left}th{border-bottom:1px solid #29445a}tr:nth-child(even){background:#f7fafb}.scroll,.katex-display{overflow:auto}.answer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}.warn{color:#9e460b;background:#fff3df;padding:11px 14px;border-radius:8px;margin:10px 0}.query{color:#41586d;border-left:3px solid #95b4c5;padding-left:12px;margin-bottom:18px}.stage{padding:10px 0;display:flex;gap:8px;flex-wrap:wrap}.card{flex:1;border-left:2px solid #75baa9;padding-left:14px}.card b{display:block;font-size:25px}progress{width:100%;accent-color:#007567}#notice{color:#994318}#history button{display:block;width:100%;text-align:left;margin:8px 0}#history button small{display:block}input{max-width:100%}[hidden]{display:none!important}@media(max-width:600px){main{padding:0 10px}.panel,article{padding:14px}nav button{padding:10px 4px}header select{margin:0}}
-</style>
-<header><b>FinMetrics</b><small>金融计量助手　/　2.0</small><select id="model"><option value="offline">离线试算</option></select></header>
-<nav><button class="on">分析工作台</button><button>历史记录</button><button>批量测评 · A</button></nav>
-<main><p id="notice"></p>
-<section><div class="row"><h1>实证分析</h1><button class="push" id="clear">新问题</button></div>
-<div class="row" id="samples"></div>
-<div class="panel"><div class="row"><b>分析要求</b><select id="folder" class="push"></select></div>
-<textarea id="input" placeholder="填写 CSV 文件名、变量和分析要求，或选择上方示例。每题独立运行。"></textarea>
-<div class="row"><small id="hint">离线模式使用规则解析，只执行本地计算。</small><button id="send" class="primary push">运行分析 ↗</button></div>
-<details><summary>查看可用文件</summary><div id="files"></div></details></div><div id="output"></div></section>
-<section hidden><h1>历史记录</h1><p class="muted">旧版试跑只用于回看，不计入本次正式测评。点击记录查看工具参数与结果。</p><div id="history"></div></section>
-<section hidden><h1>批量测评 · A 组员</h1><div class="panel"><div class="row" id="stats"></div><progress max="38" value="0"></progress>
-<p class="muted">仅运行 A 的待测题，使用 DeepSeek，产生 API 费用。每题独立，最多修正一次。暂停会等待当前题结束。</p>
-<div class="row"><button id="start" class="primary">开始 / 继续测评</button><button id="stop">暂停</button><a href="/A_SELF.csv" download class="push">导出 CSV ↓</a></div>
-<p id="state"></p></div><div class="panel"><p>选择题号查看原答与修正记录。按 B 确认的规则评分，未判分不计入正确率。</p><div id="list" class="scroll"></div></div></section></main>
-<script>
-const $=s=>document.querySelector(s),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const api=async(path,body)=>{let r=await fetch('/api/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});let d=await r.json();if(!r.ok)throw Error(d.error);return d}
-window.onunhandledrejection=e=>$('#notice').textContent=e.reason.message
-function fmt(n){if(typeof n!=='number')return esc(n);return n!==0&&Math.abs(n)<.0001?n.toExponential(3):+n.toFixed(6)}
-function table(head,rows){return '<div class="scroll"><table><thead><tr>'+head.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
-function tool(step){
- let c=JSON.parse(step.code),r=JSON.parse(step.output),s='<h3>'+esc(c.file)+'　/　'+esc(c.op)+'</h3>'
- if(r.estimates){
- s+='<small>因变量 '+esc(c.y)+'　N = '+r.n+'　R² = '+fmt(r.R2)+'　剔除 '+r.excluded+'　固定效应 '+esc(r.FE.join(' + ')||'无')+'　聚类 '+esc(c.cluster||'无')+(r.clusters?'（'+r.clusters+' 组）':'')+'</small>'
- for(let [m,v] of Object.entries(r.estimates)){
- s+=table(['变量','系数','标准误 · '+m,'统计量','p 值'],Object.entries(v).map(([k,a])=>[esc(k),fmt(a.coef)+(a.p<.01?'***':a.p<.05?'**':a.p<.1?'*':''),fmt(a.se),fmt(a.t),fmt(a.p)]))}
- s+='<small>*** p &lt; 0.01　 ** p &lt; 0.05　 * p &lt; 0.10　｜　稳健与聚类检验采用正态近似。</small>'
- }else if(c.op==='describe')s+=table(['变量','有效数','缺失','均值','标准差','最小值','中位数','最大值'],Object.entries(r).map(([k,v])=>[esc(k),...['count','missing','mean','std','min','50%','max'].map(f=>fmt(v[f]))]))
- else s+='<pre>'+esc(JSON.stringify(r,null,2))+'</pre>'
- return s+'<details><summary>工具参数与完整输出</summary><pre>'+esc(JSON.stringify(c,null,2))+'</pre><pre>'+esc(JSON.stringify(r,null,2))+'</pre></details>'
-}
-function view(r){
- const errors=r.errors||[],steps=r.steps.filter(s=>s.code.startsWith('{'))
- let s='<article><div class="query">'+esc(r.question)+'</div><div class="row"><b>'+esc(r.model)+'</b><small>'+r.seconds+' 秒　'+(r.tokens?r.tokens+' Tokens':'')+'</small></div>'
- s+='<div class="stage">'+[r.status,steps.length+' 次工具计算',r.errors?Math.max(0,errors.length-(r.status==='完成'?0:1))+' 次重试':'旧版试跑',...(r.checks||[])].map(x=>'<span class="tag">'+esc(x)+'</span>').join('')+'</div>'
- for(let e of errors)s+='<details class="warn"><summary>第 '+e.attempt+' 次 · '+esc(e.error)+'</summary><pre>'+esc(e.plan)+'</pre></details>'
- s+='<p class="muted">运行状态只表示执行情况，答案需独立判分。</p>'+steps.map(tool).join('')+'<h2>分析回复</h2><div class="answer">'+esc(r.reply).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/\x60([^\x60]+)\x60/g,'<code>$1</code>')+'</div></article>'
- $('#output').innerHTML=s
- if(window.renderMathInElement)renderMathInElement($('.answer'),{throwOnError:false,trust:false,delimiters:[{left:'\\[',right:'\\]',display:true},{left:'\\(',right:'\\)',display:false},{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})
- $('#output').scrollIntoView()
-}
-</script>
-<script>
-const tabs=[...document.querySelectorAll('nav button')],pages=[...document.querySelectorAll('section')]
-let historyRows=[],poll
-function tab(n){clearTimeout(poll);tabs.forEach((b,i)=>{b.classList.toggle('on',i===n);pages[i].hidden=i!==n});if(n===1)historyPage();if(n===2)report();window.scrollTo(0,0)}
-tabs.forEach((b,i)=>b.onclick=()=>tab(i))
-function openRow(r){tab(0);$('#input').value=r.question;view(r)}
-async function historyPage(){
- historyRows=await api('history')
- $('#history').innerHTML=historyRows.map((r,i)=>'<button onclick="openRow(historyRows['+i+'])"><small>'+esc(({formal:'正式测评',preview:'网页试跑',archive:'旧版试跑'})[r.group])+'　'+esc(r.date)+'　'+esc(r.model)+'　'+esc(r.status)+'</small>'+esc(r.question.slice(0,75))+'</button>').join('')||'还没有历史'
-}
-async function dirs(path){
- let d=await api('dirs?path='+encodeURIComponent(path)),f=$('#folder')
- f.replaceChildren(new Option('data/'+d.path,d.path))
- if(d.path)f.add(new Option('↑ 上级目录',d.parent))
- for(let x of d.dirs)f.add(new Option('进入 '+x,d.path?d.path+'/'+x:x))
- $('#files').textContent=d.files.join('　')
-}
-$('#folder').onchange=e=>dirs(e.target.value)
-dirs('')
-api('models').then(r=>r.models.slice(1).forEach(m=>$('#model').add(new Option(m,m))))
-$('#model').onchange=()=>$('#hint').textContent=$('#model').value==='offline'?'离线规则试算，未调用模型。':'联网会发送题干、字段名和工具结果，请确认授权及费用。'
-$('#clear').onclick=()=>{$('#input').value='';$('#output').replaceChildren();$('#input').focus()}
-$('#send').onclick=async()=>{
- let q=$('#input').value.trim();if(!q)return
- $('#send').disabled=true;$('#output').textContent='正在分析问题与执行工具…'
- try{view(await api('chat',{model:$('#model').value,dir:$('#folder').value,messages:[{role:'user',content:q}]}))}catch(e){$('#output').textContent=e.message}finally{$('#send').disabled=false}
-}
-$('#input').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('#send').click()}}
-async function inspect(i){
- let r=(await api('history')).find(x=>x.group==='formal'&&x.question.startsWith(i+'　'))
- if(r)openRow(r);else alert('暂无正式记录')
-}
-async function grade(qid){
- let score=prompt('输入 1 或 0，留空撤销判分');if(score===null)return
- let reason=prompt('写下判分依据或错误原因');if(reason===null)return
- await api('grade',{qid,score,reason});report()
-}
-async function report(){
- clearTimeout(poll)
- let d=await api('report'),a=d.rows,g=a.filter(r=>r.score!==''),n=a.filter(r=>r.status!=='待测').length
- $('#stats').innerHTML=[['已测',n+' / '+a.length],['运行失败',a.filter(r=>r.status==='运行失败').length],['已判分',g.length],['已判题正确率',g.length?(100*g.filter(r=>r.score==='1').length/g.length).toFixed(1)+'%':'—']].map(([k,v])=>'<div class="card">'+k+'<b>'+v+'</b></div>').join('')
- $('progress').value=n;$('#state').textContent=d.message
- $('#start').disabled=d.busy||n===a.length;$('#stop').disabled=!d.busy
- $('#list').innerHTML=table(['题号','状态','用时 / 秒','Token','分数','判分依据','操作'],a.map(r=>['<button onclick="inspect(\''+esc(r.qid)+'\')">'+esc(r.qid)+'</button>',esc(r.status),esc(r.seconds),esc(r.tokens),esc(r.score),esc(r.reason),r.status==='待测'?'—':'<button onclick="grade(\''+esc(r.qid)+'\')">判分</button>']))
- if(d.busy&&!pages[2].hidden)poll=setTimeout(report,1800)
-}
-$('#start').onclick=async()=>{if($('#model').value!=='deepseek-flash')return alert('请先使用启动DeepSeek.bat 并选择 deepseek-flash');if(prompt('将逐题发送待测问题和计算结果至 DeepSeek，产生费用。请确认已获授权，输入 RUN 开始。')!=='RUN')return;await api('start',{confirm:'RUN'});report()}
-$('#stop').onclick=async()=>{$('#state').textContent=(await api('stop',{})).message}
-</script>
-<script>for(let [t,q] of [["\u63cf\u8ff0\u7edf\u8ba1", "Q11\u3000\u8bfb\u53d6 d1_wage.csv\uff0c\u8ba1\u7b97 log_wage \u5747\u503c\uff0c\u4fdd\u7559 4 \u4f4d\u5c0f\u6570\u3002\n\u8bf7\u8bfb\u53d6\u968f\u9898\u63d0\u4f9b\u7684\u6570\u636e\u8ba1\u7b97\uff0c\u7ed9\u51fa\u53ef\u6838\u67e5\u7684\u8fc7\u7a0b\u3002"], ["\u5de5\u8d44\u56de\u5f52", "Q43\u3000\u7528 `d1_wage.csv` \u8dd1\u77ed\u56de\u5f52 `log_wage ~ educ + exper + exper\u00b2 + female + urban`\uff08\u4e0d\u542b ability\uff09\uff0c`educ` \u7684\u7cfb\u6570\u662f\u591a\u5c11\uff08\u4fdd\u7559 4 \u4f4d\u5c0f\u6570\uff09\uff1f\n\u8bf7\u8bfb\u53d6\u968f\u9898\u63d0\u4f9b\u7684\u6570\u636e\u8ba1\u7b97\uff0c\u7ed9\u51fa\u53ef\u6838\u67e5\u7684\u8fc7\u7a0b\u3002"], ["\u623f\u4ea7\u7a0e DID", "Q70\u3000\u4f7f\u7528 city_panel.csv\uff0c\u4f7f\u7528\u539f\u8868 treat_city \u4e0e post \u7684\u4ea4\u4e92\u9879\uff0c\u63a7\u5236\u57ce\u5e02\u548c\u5e74\u6708\uff08ymstr\uff09\u56fa\u5b9a\u6548\u5e94\uff0c\u6309\u57ce\u5e02\u805a\u7c7b\u3002\u4ee5 g_2nd \u4e3a\u56e0\u53d8\u91cf\uff0c\u62a5\u544a\u4ea4\u4e92\u9879\u7cfb\u6570\uff084 \u4f4d\u5c0f\u6570\uff09\uff0c\u5224\u65ad\u5728 5% \u6c34\u5e73\u662f\u5426\u663e\u8457\u3002\n\u8bf7\u8bfb\u53d6\u968f\u9898\u63d0\u4f9b\u7684\u6570\u636e\u8ba1\u7b97\uff0c\u7ed9\u51fa\u53ef\u6838\u67e5\u7684\u8fc7\u7a0b\u3002"]]){let b=document.createElement('button');b.className='sample';b.textContent=t;let s=document.createElement('small');s.textContent=q.slice(0,3)+'　'+q.match(/[a-z0-9_]+[.]csv/i)[0];b.append(s);b.onclick=()=>{$('#input').value=q;$('#input').focus()};$('#samples').append(b)}</script>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>FinMetrics · 金融计量研究</title>
+    <link rel="stylesheet" href="/static/katex.min.css" />
+    <link rel="stylesheet" href="/static/workspace.css" />
+    <script defer src="/static/katex.min.js"></script>
+    <script defer src="/static/contrib/auto-render.min.js"></script>
+    <script defer src="/static/workspace.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <button id="sidebar-toggle" class="icon" aria-label="收起侧栏">☰</button
+      ><a class="brand" href="#analysis"
+        ><span class="brand-mark">ƒ</span>FinMetrics</a
+      >
+      <nav aria-label="主导航">
+        <button data-page="analysis" class="active">分析对话</button
+        ><button data-page="data">数据中心</button
+        ><button data-page="course">课程测评</button>
+      </nav>
+      <div class="topbar-actions">
+        <button
+          id="api-settings"
+          class="api-settings"
+          type="button"
+          title="DeepSeek 连接设置"
+          hidden
+        >
+          DeepSeek · 未连接
+        </button>
+        <button
+          id="workspace-label"
+          class="workspace-role"
+          type="button"
+          title="切换工作区"
+          aria-label="切换研究与评审工作区"
+        ></button>
+      </div>
+    </header>
+    <div id="notice" role="status" hidden></div>
+    <main>
+      <section id="analysis" class="analysis-shell">
+        <aside id="sidebar" class="sidebar">
+          <button id="new-chat" class="wide soft">
+            <span aria-hidden="true" class="new-chat-icon">＋</span>新建对话
+          </button>
+          <div id="sidebar-data"></div>
+          <div id="sidebar-results"></div>
+          <div class="side-heading">最近对话</div>
+          <input
+            id="history-search"
+            aria-label="搜索历史"
+            placeholder="搜索对话"
+          />
+          <div id="conversations"></div>
+          <details
+            id="archived-conversations"
+            class="archived-conversations"
+            hidden
+          >
+            <summary>已归档对话 <span id="archived-count"></span></summary>
+            <div id="archived-list"></div>
+          </details>
+          <button id="archive-button" class="text-button">只读历史记录</button>
+          <button
+            id="mobile-workspace-switch"
+            class="text-button mobile-workspace-switch"
+            type="button"
+          >
+            切换工作区
+          </button>
+        </aside>
+        <div class="chat-shell">
+          <div class="chat-heading">
+            <h2 id="chat-title">新对话</h2>
+            <button id="chat-detail" class="text-button" hidden>
+              数据详情 ↗
+            </button>
+          </div>
+          <div id="chat-scroll" class="chat-scroll">
+            <div id="chat-messages" class="chat-messages"></div>
+          </div>
+          <div class="composer-wrap">
+            <form id="composer" class="composer">
+              <textarea
+                id="question"
+                placeholder="输入你的计量问题，或拖入数据文件…"
+                aria-label="分析问题"
+                rows="3"
+              ></textarea>
+              <div class="chips" id="selected-data"></div>
+              <div class="composer-tools">
+                <button type="button" id="add-data">＋ 数据</button
+                ><select id="model" aria-label="分析模式">
+                  <option value="offline">离线试算</option></select
+                ><span id="model-hint" class="muted"
+                  >本地计算 · 无模型费用</span
+                >
+                <button class="primary send" id="send" type="submit">
+                  发送 ↑
+                </button>
+              </div>
+            </form>
+            <p class="disclaimer">Enter 发送 · Shift + Enter 换行</p>
+          </div>
+        </div>
+        <aside id="detail" class="detail" hidden>
+          <div class="detail-head">
+            <h3 id="detail-title">详情</h3>
+            <button id="wide-detail" class="icon" title="全宽查看">↔</button
+            ><button id="close-detail" class="icon" aria-label="关闭详情">
+              ×
+            </button>
+          </div>
+          <div id="detail-body"></div>
+        </aside>
+      </section>
+      <section id="data" class="page" hidden>
+        <div class="page-header">
+          <div>
+            <h1>数据中心</h1>
+            <p>查看字段、检验样本并选择分析数据。</p>
+          </div>
+          <div class="toolbar">
+            <button id="import-data" class="primary">↑ 导入数据</button>
+          </div>
+        </div>
+        <div class="tabs">
+          <button data-data-tab="mine" class="active">我的数据</button
+          ><button data-data-tab="course">课程数据</button>
+        </div>
+        <div class="split data-split">
+          <div id="dataset-list" class="list-card"></div>
+          <div id="dataset-detail" class="surface empty">
+            选择一份数据查看详情。
+          </div>
+        </div>
+      </section>
+      <section id="course" class="page" hidden>
+        <div class="page-header">
+          <div>
+            <h1>课程测评</h1>
+            <p>两批各 50 题 · 三方独立答题 · 统一复核</p>
+          </div>
+          <select id="phase" aria-label="评测批次">
+            <option value="1">首批 50</option>
+            <option value="2">增补 50</option>
+          </select>
+        </div>
+        <div class="tabs" id="course-tabs">
+          <button data-course-tab="bank" class="active">题库与试跑</button
+          ><button data-course-tab="review">三方评分中心</button
+          ><button data-course-tab="report">研究结论与导出</button>
+        </div>
+        <div id="course-bank">
+          <details class="research-card" id="research-case">
+            <summary>
+              <span class="eyebrow">房产税研究案例</span>
+              <strong>试点后房价涨幅的变化能归因于政策吗？</strong>
+              <span class="case-toggle" aria-hidden="true"></span>
+            </summary>
+            <div class="path-grid" id="research-path"></div>
+          </details>
+          <div class="toolbar filters">
+            <input
+              id="bank-search"
+              placeholder="搜索题号、题意或关键词"
+            /><select id="bank-module">
+              <option value="">全部模块</option></select
+            ><select id="bank-files">
+              <option value="">全部附件</option>
+              <option value="yes">带附件</option>
+              <option value="no">无附件</option></select
+            ><span id="bank-count" class="muted"></span>
+          </div>
+          <div class="split bank-split">
+            <div id="bank-list" class="list-card"></div>
+            <div id="task-detail" class="surface empty">
+              从左侧选择题目查看原题、附件字典及试跑。
+            </div>
+          </div>
+        </div>
+        <div id="course-review" hidden></div>
+        <div id="course-report" hidden></div>
+      </section>
+    </main>
+    <div
+      id="conversation-menu"
+      class="conversation-menu"
+      role="menu"
+      aria-label="对话操作"
+      hidden
+    ></div>
+    <input
+      type="file"
+      id="file-input"
+      accept=".csv,.xlsx"
+      multiple
+      hidden
+    /><input
+      type="file"
+      id="folder-input"
+      webkitdirectory
+      multiple
+      hidden
+    /><input
+      type="file"
+      id="returns-input"
+      webkitdirectory
+      multiple
+      hidden
+    /><input type="file" id="rules-input" accept=".md,.txt" hidden />
+    <dialog id="dialog">
+      <div class="dialog-head">
+        <h2 id="dialog-title"></h2>
+        <button id="dialog-close" class="icon">×</button>
+      </div>
+      <div id="dialog-body"></div>
+    </dialog>
+  </body>
+</html>

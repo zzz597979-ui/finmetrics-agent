@@ -1,5 +1,17 @@
 import re
 
+def grouped_total(q):
+    """Identify the explicit '按字段汇总数值字段' request without inferring other operations."""
+    match=re.search(r'按\s*`?([A-Za-z_]\w*)`?\s*(?:分组\s*)?(?:汇总|求和|求合计)\s*`?([A-Za-z_]\w*)`?',q,flags=re.ASCII)
+    if match and not (re.search(r'均值|平均值|中位数',q) and not re.search(r'合计|求和|总和|总额',q)):
+        return match.groups()
+    return None
+
+def explicit_exclusion(q):
+    """Recognize a directly specified equality exclusion, without inventing filters."""
+    match=re.search(r'剔除\s*`?([A-Za-z_]\w*)`?\s*(?:等于|=)\s*[`\"\']?([A-Za-z0-9_.-]+)',q,flags=re.ASCII)
+    return match.groups() if match else None
+
 def validate(q, calls):
     checked=[]
     def require(ok,message):
@@ -7,11 +19,33 @@ def validate(q, calls):
         checked.append(message)
     for c in calls:
         if not isinstance(c,dict):raise ValueError('工具参数必须为对象')
-        for key in ('x','cols','se','fe'):
+        for key in ('x','cols','se','fe','by','keys'):
             v=c.get(key,[])
             if not isinstance(v,list) or not all(isinstance(x,str) for x in v):raise ValueError(key+' 必须是字符串数组')
         for key in ('y','op','file','cluster','treat','post'):
             if not isinstance(c.get(key,''),str):raise ValueError(key+' 必须是字符串')
+        for key in ('where','exclude'):
+            if not isinstance(c.get(key,{}),dict):raise ValueError(key+' 必须是字段与取值的对象')
+    grouped=grouped_total(q)
+    if grouped:
+        by,value=grouped
+        require(any(c['op']=='audit' and c.get('by')==[by] and value in c.get('cols',[])
+                    and ('全表' not in q or not (c.get('where') or c.get('exclude'))) for c in calls),
+                f'按 {by} 分组汇总 {value}，使用 audit，by=["{by}"], cols=["{value}"]；全表合计不得筛除记录')
+    exclusion=explicit_exclusion(q)
+    if exclusion:
+        key,value=exclusion
+        require(all(str(c.get('exclude',{}).get(key,''))==value for c in calls if c.get('op') in ('ols','did','raw_did'))
+                and any(c.get('op') in ('ols','did','raw_did') for c in calls),f'估计前排除 {key}={value} 的记录')
+    if '固定效应' in q and 'firm_id' in q:
+        required={'firm_id','year'} if re.search(r'firm_id\s*(?:与|和|、)\s*year',q) else {'firm_id'}
+        fits=[c for c in calls if c.get('op')=='ols']
+        require(any(set(c.get('fe',[]))==required for c in fits),'按题意控制固定效应 '+', '.join(sorted(required)))
+        if re.search(r'再加入|再加',q):
+            require(any(not c.get('fe') for c in fits),'同时估计未加固定效应的基准模型')
+    extreme=re.search(r'定位\s*`?([A-Za-z_]\w*)`?\s*最大记录',q,flags=re.ASCII)
+    if extreme:
+        require(any(c['op']=='audit' and c.get('extreme')==extreme[1] for c in calls),'定位最大值对应的完整记录')
     if '聚类' in q and any(x in q for x in ['城市','省份']) and '不聚类' not in q:
         city='城市' in q
         units={'city','citycode'} if city else {'prov','provcode'}
@@ -26,11 +60,23 @@ def validate(q, calls):
                 require(bool(fe & units) and 'ymstr' in fe,'同时控制单位与年月 ymstr 固定效应')
             t='treat_city' if city else 'treat_prov'
             if t in q and 'post' in q:
-                ok=c.get('treat')==t and c.get('post','post')=='post' if c['op']=='did' else any(set(x.split(':'))=={t,'post'} for x in c.get('x',[]))
-                require(ok,'使用 '+t+' 与 post 的交互项')
+                ok=c.get('treat')==t and c.get('post','post')==('post2' if 'post2' in q else 'post') if c['op']=='did' else any(set(x.split(':'))=={t,'post2' if 'post2' in q else 'post'} for x in c.get('x',[]))
+                require(ok,'使用 '+t+' 与政策期的交互项')
         require(bool(fitted) and outcomes<=fitted,'覆盖指定因变量 '+', '.join(sorted(outcomes)))
     if '不含 ability' in q and 'log_wage' in q:
         require(any(c.get('op')=='ols' and c.get('y')=='log_wage' and set(c.get('x',[]))=={'educ','exper','exper:exper','female','urban'} for c in calls),'短回归含经验平方项且排除 ability')
+    if '长模型' in q and '另加 ability' in q:
+        require(any('ability' in c.get('x',[]) for c in calls),'长模型加入 ability')
+    if '另加 ability' in q and 'log_wage' in q:
+        base={'educ','exper','exper:exper','female','urban'}
+        wage_models=[set(c.get('x',[])) for c in calls if c.get('op')=='ols' and c.get('y')=='log_wage']
+        require(base|{'ability'} in wage_models,'长模型包含完整控制项')
+        if '拐点' not in q:require(base in wage_models,'同时估计短模型')
+    if '原始 DID' in q:
+        ys=set(re.findall(r'g_[a-z0-9_]+',q))
+        require(ys<={c.get('y') for c in calls if c.get('op')=='raw_did' and c.get('cols')==['treat_city','post']},'各因变量均计算四格双差')
+    if '样本最小值' in q and 'z_raw' in q:
+        require(any(c['op'] in ('describe','audit') and 'z_raw' in c.get('cols',[]) for c in calls),'核对样本范围')
     models=[c for c in calls if c.get('op')=='ols']
     formula=re.search(r'(\w+)\s*~\s*(\w+²?(?:\s*\+\s*\w+²?)*)\s*(?=[，。；,）)]|$)',q,re.ASCII)
     if formula:
@@ -53,7 +99,7 @@ def validate(q, calls):
                         '用长模型的常规协方差计算拐点')
         elif 'pagan' in q.lower() or re.search('HC[0-3]',q):
             models=matching(terms)
-    if 'pagan' in q.lower() and formula:
+    if 'pagan' in q.lower() or 'Breusch' in q:
         require(any(c.get('bp') is True for c in models),'在指定模型上执行 Breusch–Pagan 检验')
     hc=set(re.findall('HC[0-3]',q))
     if hc:

@@ -1,0 +1,1025 @@
+[
+  {
+    "qid": "Q1",
+    "phase": 2,
+    "module": "01 样本与统计",
+    "skill": "记录粒度",
+    "files": [
+      "sales.csv"
+    ],
+    "question": "Q1　使用 sales.csv。报告总行数、地区数和产品数。date、region、product 三列联合是否唯一？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q2",
+    "phase": 1,
+    "module": "01 样本与统计",
+    "skill": "汇总核算",
+    "files": [
+      "sales.csv"
+    ],
+    "question": "Q2　使用 sales.csv。按 date 汇总 revenue，按日期升序给出三期及全表合计，均保留 1 位小数。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q3",
+    "phase": 2,
+    "module": "01 样本与统计",
+    "skill": "集中趋势",
+    "files": [
+      "sales.csv"
+    ],
+    "question": "Q3　使用 sales.csv。分别算 revenue 的行均值及中位数，保留 2 位。单个最大值继续增大，哪个统计量保持不变？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q4",
+    "phase": 2,
+    "module": "01 样本与统计",
+    "skill": "加权价格",
+    "files": [
+      "sales.csv"
+    ],
+    "question": "Q4　使用 sales.csv。以总收入除以总销量求每件平均成交价格。给出总销量和均价，均价保留 2 位，说明各行等权的局限。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q5",
+    "phase": 2,
+    "module": "01 样本与统计",
+    "skill": "分组比较",
+    "files": [
+      "sales.csv"
+    ],
+    "question": "Q5　使用 sales.csv。按 region 汇总 revenue，列出最高和最低地区及其差额，保留 1 位。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q6",
+    "phase": 2,
+    "module": "01 样本与统计",
+    "skill": "筛选与占比",
+    "files": [
+      "sales.csv"
+    ],
+    "question": "Q6　使用 sales.csv。C款的 revenue 合计和占全部收入的比例是多少？金额保留 1 位，占比为百分数保留 2 位。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q7",
+    "phase": 2,
+    "module": "01 样本与统计",
+    "skill": "分类编码",
+    "files": [
+      "sales.csv"
+    ],
+    "question": "Q7　使用 sales.csv。分别报告 product 和 unit_price 的不同取值数。单凭两个数相同能否断言逐项一一对应？给出核验方法。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q8",
+    "phase": 2,
+    "module": "01 样本与统计",
+    "skill": "相关解释",
+    "files": [
+      "sales.csv"
+    ],
+    "question": "Q8　使用 sales.csv。算 units 与 revenue 的 Pearson 相关系数，保留 4 位。为什么不能据此否定销量在收入恒等式中的作用？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q9",
+    "phase": 2,
+    "module": "01 样本与统计",
+    "skill": "极值定位",
+    "files": [
+      "sales.csv"
+    ],
+    "question": "Q9　使用 sales.csv。定位 revenue 最大记录并给出日期、地区、产品和金额，若并列则全列。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q10",
+    "phase": 2,
+    "module": "01 样本与统计",
+    "skill": "完整性",
+    "files": [
+      "sales.csv"
+    ],
+    "question": "Q10　使用 sales.csv。统计全表缺失单元格数，核对日期数×地区数×产品数与实际行数，并说明还要检查什么才能确认组合齐全。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q11",
+    "phase": 1,
+    "module": "01 样本与统计",
+    "skill": "描述统计",
+    "files": [
+      "d1_wage.csv"
+    ],
+    "question": "Q11　读取 d1_wage.csv，计算 log_wage 均值，保留 4 位小数。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q12",
+    "phase": 1,
+    "module": "01 样本与统计",
+    "skill": "变量定位",
+    "files": [
+      "d1_wage.csv"
+    ],
+    "question": "Q12　d1_wage.csv 中 educ 的均值是多少（保留 4 位小数）？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q13",
+    "phase": 1,
+    "module": "01 样本与统计",
+    "skill": "线性相关",
+    "files": [
+      "d1_wage.csv"
+    ],
+    "question": "Q13　d1_wage.csv 中 educ 与 ability 的相关系数是多少（保留 4 位小数）？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q14",
+    "phase": 1,
+    "module": "01 样本与统计",
+    "skill": "单位转换",
+    "files": [
+      "d1_wage.csv"
+    ],
+    "question": "Q14　d1_wage.csv 中 female 取 1 的比例是多少（保留 2 位小数，以百分数表示）？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q15",
+    "phase": 1,
+    "module": "02 匹配与日期",
+    "skill": "指数识别",
+    "files": [
+      "index_jan.csv"
+    ],
+    "question": "Q15　使用 index_jan.csv。按 Indexcd 统计各自的交易日数，并给出各指数在样本首个交易日的日期与收盘点数，保留三位，代码保留六位。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q16",
+    "phase": 1,
+    "module": "02 匹配与日期",
+    "skill": "时间排序",
+    "files": [
+      "index_jan.csv"
+    ],
+    "question": "Q16　使用 index_jan.csv。按交易日期定位沪深300收盘点数的首尾值，求首日收盘持有至末日收盘的简单收益率，百分数保留 2 位。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q17",
+    "phase": 2,
+    "module": "02 匹配与日期",
+    "skill": "按键连接",
+    "files": [],
+    "question": "Q17　用 pandas 将两个数据集按股票代码列合并，应使用哪个函数？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q18",
+    "phase": 1,
+    "module": "02 匹配与日期",
+    "skill": "双键审计",
+    "files": [
+      "new_home.csv",
+      "used_home.csv"
+    ],
+    "question": "Q18　使用 new_home.csv 和 used_home.csv。以新房表为左表。按 citycode、ymstr 检查两表的行数与唯一键数，定位右表重复的键并说明直接左连接的后果。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q19",
+    "phase": 2,
+    "module": "02 匹配与日期",
+    "skill": "连接方式",
+    "files": [],
+    "question": "Q19　保留左表全部记录、只匹配右表能对应上的记录，用什么连接方式？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q20",
+    "phase": 2,
+    "module": "02 匹配与日期",
+    "skill": "复合主键",
+    "files": [],
+    "question": "Q20　需同时按\"股票代码 + 日期\"两个键合并，merge 的 on 参数怎么写？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q21",
+    "phase": 1,
+    "module": "02 匹配与日期",
+    "skill": "多对多风险",
+    "files": [],
+    "question": "Q21　若左右两张表中同一个匹配键都出现多次，按该键直接合并会有什么风险？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q22",
+    "phase": 1,
+    "module": "02 匹配与日期",
+    "skill": "连接后核验",
+    "files": [
+      "new_home.csv",
+      "used_home.csv"
+    ],
+    "question": "Q22　使用 new_home.csv 和 used_home.csv。以新房表为左表。先仅删除右表完全相同的重复行，再按城市代码和年月左连接。报告删除数、连接行数、未匹配的左表行数，并说明若同键数值冲突应怎么办。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q23",
+    "phase": 2,
+    "module": "02 匹配与日期",
+    "skill": "错误键反例",
+    "files": [
+      "new_home.csv",
+      "used_home.csv"
+    ],
+    "question": "Q23　使用 new_home.csv 和 used_home.csv。保持原始行，不去重。仅按 citycode 内连接，计算连接行数及其与按 citycode、ymstr 双键内连接的行数差。解释差异。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q24",
+    "phase": 2,
+    "module": "02 匹配与日期",
+    "skill": "同期对齐",
+    "files": [
+      "index_jan.csv"
+    ],
+    "question": "Q24　使用 index_jan.csv。两个指数按交易日对齐，报告共同交易日数与 Retindex 的 Pearson 相关系数，保留 4 位。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q25",
+    "phase": 1,
+    "module": "03 指标与单位",
+    "skill": "简单收益",
+    "files": [],
+    "question": "Q25　给定收盘价序列 P_t，简单收益率 r_t 的计算公式？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q26",
+    "phase": 2,
+    "module": "03 指标与单位",
+    "skill": "对数收益",
+    "files": [],
+    "question": "Q26　对数收益率的计算公式？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q27",
+    "phase": 2,
+    "module": "03 指标与单位",
+    "skill": "复利口径",
+    "files": [
+      "index_jan.csv"
+    ],
+    "question": "Q27　使用 index_jan.csv。对沪深300的全部 Retindex 求连乘累计收益，即各期 (1+r) 连乘减 1，百分数保留 2 位。为什么与首尾收盘比减 1 不同？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q28",
+    "phase": 1,
+    "module": "03 指标与单位",
+    "skill": "波动率",
+    "files": [
+      "index_jan.csv"
+    ],
+    "question": "Q28　使用 index_jan.csv。用 000300 的全部 Retindex 求样本标准差及按 252 日年化的波动率，均用百分数保留 2 位。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q29",
+    "phase": 1,
+    "module": "03 指标与单位",
+    "skill": "年化假设",
+    "files": [],
+    "question": "Q29　按一年 252 个交易日、日收益不自相关的常用口径，如何将日收益率的标准差年化？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q30",
+    "phase": 2,
+    "module": "03 指标与单位",
+    "skill": "尾部风险",
+    "files": [
+      "index_jan.csv"
+    ],
+    "question": "Q30　使用 index_jan.csv。分别找两个指数 Retindex 最低的交易日和回报率，用原始小数保留 6 位。它们是否同一天？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q31",
+    "phase": 1,
+    "module": "03 指标与单位",
+    "skill": "异常收益",
+    "files": [],
+    "question": "Q31　事件研究中用市场模型估计个股异常收益 AR 的公式？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q32",
+    "phase": 1,
+    "module": "03 指标与单位",
+    "skill": "缩尾处理",
+    "files": [],
+    "question": "Q32　对连续变量做 1% 缩尾（winsorize）的含义？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q33",
+    "phase": 1,
+    "module": "03 指标与单位",
+    "skill": "指数转换",
+    "files": [],
+    "question": "Q33　房产税数据中房价指数为\"上年同月=100\"的同比指数 Index_t，被解释变量同比对数增速 g_t 如何构造？其经济含义是什么？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q34",
+    "phase": 1,
+    "module": "03 指标与单位",
+    "skill": "精确换算",
+    "files": [],
+    "question": "Q34　半对数模型 log_wage = β·educ + … 中 β̂ = 0.176，则\"每多一年教育工资提高多少百分比\"？应直接写 17.6% 吗？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q35",
+    "phase": 2,
+    "module": "04 回归与诊断",
+    "skill": "斜率解释",
+    "files": [],
+    "question": "Q35　在含截距的一元线性条件均值模型 E[Y∣X]=β0+β1X 中，β1 表示什么？仅凭此模型能断言因果吗？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q36",
+    "phase": 2,
+    "module": "04 回归与诊断",
+    "skill": "拟合度",
+    "files": [],
+    "question": "Q36　在含截距、因变量有变化的样本内 OLS 中，R² 表示什么？接近 1 是否说明因果识别有效？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q37",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "面板选择",
+    "files": [],
+    "question": "Q37　常规 Hausman 检验的前提成立，比较 FE 和 RE 时 p=0.02。在 5% 水平如何选择？说明原假设。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q38",
+    "phase": 2,
+    "module": "04 回归与诊断",
+    "skill": "固定效应",
+    "files": [],
+    "question": "Q38　个体固定效应控制的是什么？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q39",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "单维聚类",
+    "files": [],
+    "question": "Q39　研究企业面板时，假设误差只在同一企业内跨期相关，标准误应按哪一维聚类？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q40",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "双向聚类",
+    "files": [],
+    "question": "Q40　什么情况下需要对标准误做双重聚类（如企业 + 年份）？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q41",
+    "phase": 2,
+    "module": "04 回归与诊断",
+    "skill": "内生性",
+    "files": [],
+    "question": "Q41　其他条件常规，在一元回归中 Cov(X,ε)≠0 且 Var(X)>0，对 OLS 斜率一致性有何影响？写出概率极限偏离项。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q42",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "共线性",
+    "files": [],
+    "question": "Q42　方差膨胀因子 VIF 很高说明什么？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q43",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "短回归",
+    "files": [
+      "d1_wage.csv"
+    ],
+    "question": "Q43　用 d1_wage.csv 跑短回归 log_wage ~ educ + exper + exper² + female + urban（不含 ability），educ 的系数是多少（保留 4 位小数）？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q44",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "长短比较",
+    "files": [
+      "d1_wage.csv"
+    ],
+    "question": "Q44　使用 d1_wage.csv，带截距回归 log_wage ~ educ + exper + exper² + female + urban，长模型另加 ability。报告长模型的 educ 系数（4 位小数），与短模型比较并解释变化。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q45",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "偏误计算",
+    "files": [
+      "d1_wage.csv"
+    ],
+    "question": "Q45　使用 d1_wage.csv，带截距回归 log_wage ~ educ + exper + exper² + female + urban，长模型另加 ability。用未取整的估计值求短模型减长模型的 educ 系数差（4 位小数），与理论偏误 0.0908 比较。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q46",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "非线性变换",
+    "files": [
+      "d1_wage.csv"
+    ],
+    "question": "Q46　使用 d1_wage.csv，带截距回归 log_wage ~ educ + exper + exper² + female + urban，长模型另加 ability。将两组 educ 系数换算为精确百分比（各保留两位小数），给出短模型回报率与长模型回报率之比。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q47",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "拐点区间",
+    "files": [
+      "d1_wage.csv"
+    ],
+    "question": "Q47　使用 d1_wage.csv，带截距回归 log_wage ~ educ + exper + exper² + female + urban，长模型另加 ability。用长模型的常规协方差矩阵计算经验收益拐点，用 delta 方法和 1.96 临界值求 95% 置信区间。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q48",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "异方差推断",
+    "files": [
+      "d2_hetero.csv"
+    ],
+    "question": "Q48　使用 d2_hetero.csv，带截距估计 y ~ x + w。分别采用常规、HC0、HC1、HC2、HC3 五种标准误，报告 x 系数（5 位小数），说明是否一致。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q49",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "标准误比较",
+    "files": [
+      "d2_hetero.csv"
+    ],
+    "question": "Q49　使用 d2_hetero.csv，带截距估计 y ~ x + w。常规标准误相对 HC1 低估多少百分比？以 HC1 为分母，给出两种口径下 x 的 t 值。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q50",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "异方差检验",
+    "files": [
+      "d2_hetero.csv"
+    ],
+    "question": "Q50　使用 d2_hetero.csv，带截距估计 y ~ x + w。用残差平方对常数、x 和 w 作辅助回归，以 nR² 计算稳健版 Breusch–Pagan 检验的 LM 统计量并解释。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q51",
+    "phase": 2,
+    "module": "04 回归与诊断",
+    "skill": "分层诊断",
+    "files": [
+      "d2_hetero.csv"
+    ],
+    "question": "Q51　使用 d2_hetero.csv。分别报告 sector 各组的样本量。能否仅凭各组样本量不同断言存在异方差？说明还需比较的对象。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q52",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "混合与固定效应",
+    "files": [
+      "d3_panel.csv"
+    ],
+    "question": "Q52　使用 d3_panel.csv。含截距回归 y ~ x，再加入企业 firm_id 固定效应。均不加年份项或其他控制，报告两次 x 的系数至 4 位。已知模拟真值为 0.9，哪次更接近？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q53",
+    "phase": 2,
+    "module": "04 回归与诊断",
+    "skill": "面板完整性",
+    "files": [
+      "d3_panel.csv"
+    ],
+    "question": "Q53　使用 d3_panel.csv。检查 firm_id、year 组合是否唯一，报告企业数、时期数、总行数、每企业最少和最多观测期，判断是否平衡。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q54",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "中心化交互",
+    "files": [
+      "d4_interaction.csv"
+    ],
+    "question": "Q54　用 d4_interaction.csv 估计带截距的 y ~ treat + z_c + treat:z_c + female，报告交互项估计（4 位小数）。已知模拟边际效应函数为 5 + 1.1z_c，请另列对应真值。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q55",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "外推检查",
+    "files": [
+      "d4_interaction.csv"
+    ],
+    "question": "Q55　使用 d4_interaction.csv。用带截距的 y ~ treat + z_raw + treat:z_raw + female 拟合，报告 treat 主效应及 z_raw 的样本最小值、最大值，均保留 2 位。解释该主效应的局限。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q56",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "边际效应",
+    "files": [],
+    "question": "Q56　给定模拟处理效应 τ(z_c)=5.0+1.1z_c，求 z_c 分别为 −15、0、15 时的效应真值。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q57",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "共线诊断",
+    "files": [
+      "d5_collinear.csv"
+    ],
+    "question": "Q57　用 d5_collinear.csv 计算 x1 与 x2 的相关系数（4 位小数）。将 x1、x2、x3、x4 作为完整解释变量集合，含截距，分别求 x1、x2 的 VIF（2 位小数）。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q58",
+    "phase": 1,
+    "module": "04 回归与诊断",
+    "skill": "对撞偏误",
+    "files": [
+      "d6_badcontrol.csv"
+    ],
+    "question": "Q58　用 d6_badcontrol.csv 估计含截距的 Y ~ D + C，报告 D 的系数（2 位小数），与模拟真值 1.0 比较并说明控制对撞点的影响。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q59",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "DID 解释",
+    "files": [],
+    "question": "Q59　在两组两期、平行趋势和无预期效应等识别条件成立时，DID 回归的 Treat×Post 系数代表什么？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q60",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "平行趋势",
+    "files": [],
+    "question": "Q60　DID 的核心识别假设是什么？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q61",
+    "phase": 2,
+    "module": "05 政策与识别",
+    "skill": "事件研究",
+    "files": [],
+    "question": "Q61　事件研究中 CAR 的含义？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q62",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "窗口定义",
+    "files": [],
+    "question": "Q62　研究公告效应时，事件窗口 [-1, +1] 的含义？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q63",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "弱工具",
+    "files": [],
+    "question": "Q63　按传统经验规则，单一内生变量的第一阶段排除工具变量 F 统计量小于 10 提示什么风险？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q64",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "工具有效性",
+    "files": [],
+    "question": "Q64　有效工具变量需满足哪两个条件？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q65",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "交错处理",
+    "files": [],
+    "question": "Q65　处理时点交叠（staggered DID）时，传统双向固定效应（TWFE）估计存在什么问题、应改用哪种估计量？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q66",
+    "phase": 2,
+    "module": "05 政策与识别",
+    "skill": "匹配含义",
+    "files": [],
+    "question": "Q66　倾向得分匹配（PSM）中的\"倾向得分\"是什么？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q67",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "合成控制",
+    "files": [],
+    "question": "Q67　合成控制法（SCM）如何构造反事实？其权重有什么约束？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q68",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "安慰剂",
+    "files": [],
+    "question": "Q68　DID/SCM 中安慰剂检验（placebo test）的作用是什么？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q69",
+    "phase": 2,
+    "module": "05 政策与识别",
+    "skill": "处理编码",
+    "files": [
+      "city_panel.csv"
+    ],
+    "question": "Q69　使用 city_panel.csv。从数据识别 treat_city=1 的城市及 post、post2 各自首次为 1 的年月。能据此确定政策具体生效日吗？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q70",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "二手房 DID",
+    "files": [
+      "city_panel.csv"
+    ],
+    "question": "Q70　使用 city_panel.csv，使用原表 treat_city 与 post 的交互项，控制城市和年月（ymstr）固定效应，按城市聚类。以 g_2nd 为因变量，报告交互项系数（4 位小数），判断在 5% 水平是否显著。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q71",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "新房 DID",
+    "files": [
+      "city_panel.csv"
+    ],
+    "question": "Q71　使用 city_panel.csv，使用原表 treat_city 与 post 的交互项，控制城市和年月（ymstr）固定效应，按城市聚类。以 g_new 为因变量，报告交互项系数（4 位小数），判断在 5% 水平是否显著。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q72",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "原始双差",
+    "files": [
+      "city_panel.csv"
+    ],
+    "question": "Q72　用 city_panel.csv 原有的 treat_city 和 post 分组，分别用 g_2nd 和 g_new 的四组均值算原始 DID。报告处理组前后增量减对照组前后增量，结果乘 100，保留两位小数。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q73",
+    "phase": 2,
+    "module": "05 政策与识别",
+    "skill": "替换政策月",
+    "files": [
+      "city_panel.csv"
+    ],
+    "question": "Q73　使用 city_panel.csv。以 g_2nd 为因变量，控制城市和年月 ymstr 固定效应，按城市聚类，用 treat_city 与 post2 的交互项估计 DID。只报系数至 4 位及样本量。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q74",
+    "phase": 2,
+    "module": "05 政策与识别",
+    "skill": "敏感性分析",
+    "files": [
+      "city_panel.csv"
+    ],
+    "question": "Q74　使用 city_panel.csv。剔除 ymstr 等于 2011-02 的记录后，以 g_2nd 为因变量，控制城市和年月 ymstr 固定效应，按城市聚类，估计 treat_city 与 post 的交互系数，报 4 位及样本量。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q75",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "双结果推断",
+    "files": [
+      "prov_panel.csv"
+    ],
+    "question": "Q75　使用 prov_panel.csv。按因变量分别删除所需字段缺失行。用 treat_prov 与 post 的交互项，控制省份和年月 ymstr 固定效应，按省份聚类。报告 g_cpi 和 g_rpi 两个 DID 模型各自样本量、交互系数（4 位）、5% 显著性及对消费数量的解释边界。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q76",
+    "phase": 2,
+    "module": "05 政策与识别",
+    "skill": "平衡性诊断",
+    "files": [
+      "city_panel.csv"
+    ],
+    "question": "Q76　使用 city_panel.csv。按 citycode 核对每城覆盖的不同 ymstr 数。分别有多少城市覆盖 27、28 个月？若只保留 28 个月齐全的城市，还剩多少行？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q77",
+    "phase": 2,
+    "module": "05 政策与识别",
+    "skill": "原始均值证据",
+    "files": [
+      "city_panel.csv"
+    ],
+    "question": "Q77　使用 city_panel.csv。按 treat_city 和 post 两列分组，列出 g_2nd 四组均值，按 (0,0)、(0,1)、(1,0)、(1,1) 顺序保留 5 位。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q78",
+    "phase": 2,
+    "module": "05 政策与识别",
+    "skill": "缺失模式",
+    "files": [
+      "prov_panel.csv"
+    ],
+    "question": "Q78　使用 prov_panel.csv。按 ymstr 定位 g_rpi 的缺失年月，计算缺失记录数及占全表比例，百分数保留 2 位。能把缺失直接填成 0 增速吗？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q79",
+    "phase": 1,
+    "module": "05 政策与识别",
+    "skill": "窗口审计",
+    "files": [
+      "city_panel.csv"
+    ],
+    "question": "Q79　使用 city_panel.csv。在 post=1 的月份逐月统计不同城市数。若合成控制研究要求每月覆盖全部 70 城，哪些月份可保留？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q80",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "分组与检验",
+    "files": [
+      "d4_interaction.csv"
+    ],
+    "question": "Q80　使用 d4_interaction.csv。统计 female=0 与 1 的样本量。一组处理系数显著、另一组不显著，能否判定两系数不同？说明应检验什么。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q81",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "交互稳定性",
+    "files": [
+      "d4_interaction.csv"
+    ],
+    "question": "Q81　使用 d4_interaction.csv。分别估计含截距的 y ~ treat + z + treat:z + female，z 先用 z_c 再用 z_raw。比较两个交互系数至 4 位，解释为何相同。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q82",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "多重检验",
+    "files": [],
+    "question": "Q82　20 个真实零假设检验相互独立，单次显著性水平 0.05。求至少一次误拒概率（4 位）及 Bonferroni 控制家族错误率 0.05 的单次阈值。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q83",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "两步回归",
+    "files": [],
+    "question": "Q83　Fama–MacBeth 横截面斜率连续三期为 0.02、−0.01、0.05。求其时间均值。若系数序列自相关，直接用独立期标准误有何风险？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q84",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "矩条件",
+    "files": [],
+    "question": "Q84　恰好识别的一维 GMM，样本矩 g(θ)=2−θ，权重为 3。写出目标函数并求极小点。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q85",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "双向固定效应",
+    "files": [
+      "d3_panel.csv"
+    ],
+    "question": "Q85　使用 d3_panel.csv。含截距回归 y ~ x，另加入 firm_id 与 year 两组固定效应，不加其他项。报告 x 系数至 4 位和样本量。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q86",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "控制集变化",
+    "files": [
+      "d3_panel.csv"
+    ],
+    "question": "Q86　使用 d3_panel.csv。带截距估计 y ~ x + size + cap_int，再加 firm_id 固定效应，不含年份项。比较 x 系数至 4 位，能否据此认定偏误完全消除？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q87",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "对数收益核算",
+    "files": [
+      "index_jan.csv"
+    ],
+    "question": "Q87　使用 index_jan.csv。用 000300 样本首尾收盘点数求区间对数收益，按自然对数、小数保留 6 位。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q88",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "有效样本",
+    "files": [
+      "index_jan.csv"
+    ],
+    "question": "Q88　使用 index_jan.csv。按指数分别按日期排序，只用切片内相邻收盘计算简单收益。各能得到几条？原表 Retindex 各有几条非缺失？解释差异。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q89",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "均值与精度",
+    "files": [
+      "index_jan.csv"
+    ],
+    "question": "Q89　使用 index_jan.csv。给定日收益独立同分布，求沪深300全部 Retindex 的算术均值和均值标准误，后者用样本标准差除以根号 n，均保留小数 6 位。 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q90",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "时点可用性",
+    "files": [],
+    "question": "Q90　要在 4 月 10 日收盘预测下一日收益，某年报 4 月 12 日才披露。可否按财务年度直接合入？如何避免前视偏差？",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q91",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "折溢价单位",
+    "files": [],
+    "question": "Q91　某 ETF 收盘 1.002，单位净值 1.000。用收盘除以净值再减 1，报告带符号的 bp 和溢折价方向。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q92",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "跟踪误差",
+    "files": [],
+    "question": "Q92　某 ETF 三日相对基准的日收益差为 −1、0、1 个百分点。报告平均差及非年化跟踪误差，后者用样本标准差。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q93",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "变换核验",
+    "files": [
+      "d1_wage.csv"
+    ],
+    "question": "Q93　使用 d1_wage.csv。分别算 wage 的算术平均与 exp(mean(log_wage))，保留 2 位。后者为何通常偏小？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q94",
+    "phase": 1,
+    "module": "06 稳健性与边界",
+    "skill": "缺列处理",
+    "files": [
+      "d1_wage.csv"
+    ],
+    "question": "Q94　使用 d1_wage.csv。请检查是否有名为 tenure_months 的任职月数字段。若不存在，说明能否直接用 exper 替代并指出应补什么资料，不得编造统计值。 请给出字段核查依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q95",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "处理组过少",
+    "files": [],
+    "question": "Q95　某政策只有两个处理城市和大量对照城市。即便按城市聚类得到很小的 p 值，为什么仍应谨慎？提出一种附加检查。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q96",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "拒绝错位",
+    "files": [],
+    "question": "Q96　两表都有城市名，一张按年，一张按月。研究者要做城市月度回归，能否只按城市名连接？给出一种可核验方案。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q97",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "对撞点对照",
+    "files": [
+      "d6_badcontrol.csv"
+    ],
+    "question": "Q97　使用 d6_badcontrol.csv。带截距分别估计 Y ~ D 和 Y ~ D + C，报 D 系数至 4 位。已知 C 是 D 与未观测混杂来源的共同结果，真实效应为 1，哪种估计更接近？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q98",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "模拟解释",
+    "files": [],
+    "question": "Q98　真实斜率为 1，重复模拟得到系数均值 1.006、抽样标准差 0.428。求模拟偏差并说明能否据此断言任一次估计都精确。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q99",
+    "phase": 1,
+    "module": "06 稳健性与边界",
+    "skill": "删变量代价",
+    "files": [
+      "d5_collinear.csv"
+    ],
+    "question": "Q99　使用 d5_collinear.csv。带截距回归 y ~ x1 + x2 + x3 + x4，再仅删除 x2。报告 x1 两次点估计至 4 位。差异能直接称为总体偏误吗？ 请用随题数据计算，列出可核查的依据。",
+    "team": "ABD"
+  },
+  {
+    "qid": "Q100",
+    "phase": 2,
+    "module": "06 稳健性与边界",
+    "skill": "研究设计",
+    "files": [],
+    "question": "Q100　目标为培训 D 对工资 Y 的总效应。入职前能力 A 同时影响 D 与 Y，培训后技能 M 位于 D→M→Y。仅按这些路径，应控制 A 和 M 中的哪些？说明原因。",
+    "team": "ABD"
+  }
+]

@@ -55,6 +55,35 @@ class CourseTests(unittest.TestCase):
                 self.assertEqual(rec['status'],'完成',rec)
                 self.assertIn('fields',llm.call_args_list[0].args[0][1]['content'])
 
+    def test_grouped_total_rejects_wrong_plan_and_recovers(self):
+        task=BANK['Q2']
+        wrong={'file':'sales.csv','op':'describe','cols':['date','revenue']}
+        correct={'file':'sales.csv','op':'audit','by':['date'],'cols':['revenue']}
+        with self.assertRaisesRegex(ValueError,'分组汇总'):
+            validate(task['question'],[wrong])
+        with patch('agent.ask',side_effect=[(json.dumps({'calls':[wrong]}),2),
+                                           (json.dumps({'calls':[correct]}),2),('模拟汇总完成',2)]) as llm:
+            result=run(task['question'],allowed=task['files'],live=True)
+        self.assertEqual(result['status'],'完成',result)
+        self.assertEqual(result['plan_retries'],1)
+        self.assertEqual(llm.call_count,3)
+        output=json.loads(result['steps'][0]['output'])
+        expected=load(tables()['sales.csv']).groupby('date')['revenue'].sum()
+        self.assertEqual(list(output['groups']),list(expected.index))
+        for date,total in expected.items():self.assertAlmostEqual(output['groups'][date]['revenue']['total'],total)
+        self.assertAlmostEqual(output['summary']['revenue']['total'],expected.sum())
+
+    def test_mixed_columns_and_single_observation(self):
+        from metrics import fit
+        from agent import summarize,dump
+        import pandas as pd
+        result=fit(pd.DataFrame({'date':['2026-01-01'],'value':[3.5]}),{'op':'describe','cols':['date','value']})
+        self.assertEqual(result['date']['unique'],1)
+        self.assertIsNone(result['value']['std'])
+        self.assertIn('不可计算',summarize({'op':'describe'},result))
+        self.assertIn('不同类别数 1',summarize({'op':'describe'},result))
+        self.assertIn('null',dump(result))
+
 
 if __name__=='__main__':
     unittest.main()

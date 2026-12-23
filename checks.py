@@ -1,5 +1,17 @@
 import re
 
+def grouped_total(q):
+    """Identify the explicit '按字段汇总数值字段' request without inferring other operations."""
+    match=re.search(r'按\s*`?([A-Za-z_]\w*)`?\s*(?:分组\s*)?(?:汇总|求和|求合计)\s*`?([A-Za-z_]\w*)`?',q,flags=re.ASCII)
+    if match and not (re.search(r'均值|平均值|中位数',q) and not re.search(r'合计|求和|总和|总额',q)):
+        return match.groups()
+    return None
+
+def explicit_exclusion(q):
+    """Recognize a directly specified equality exclusion, without inventing filters."""
+    match=re.search(r'剔除\s*`?([A-Za-z_]\w*)`?\s*(?:等于|=)\s*[`\"\']?([A-Za-z0-9_.-]+)',q,flags=re.ASCII)
+    return match.groups() if match else None
+
 def validate(q, calls):
     checked=[]
     def require(ok,message):
@@ -12,6 +24,28 @@ def validate(q, calls):
             if not isinstance(v,list) or not all(isinstance(x,str) for x in v):raise ValueError(key+' 必须是字符串数组')
         for key in ('y','op','file','cluster','treat','post'):
             if not isinstance(c.get(key,''),str):raise ValueError(key+' 必须是字符串')
+        for key in ('where','exclude'):
+            if not isinstance(c.get(key,{}),dict):raise ValueError(key+' 必须是字段与取值的对象')
+    grouped=grouped_total(q)
+    if grouped:
+        by,value=grouped
+        require(any(c['op']=='audit' and c.get('by')==[by] and value in c.get('cols',[])
+                    and ('全表' not in q or not (c.get('where') or c.get('exclude'))) for c in calls),
+                f'按 {by} 分组汇总 {value}，使用 audit，by=["{by}"], cols=["{value}"]；全表合计不得筛除记录')
+    exclusion=explicit_exclusion(q)
+    if exclusion:
+        key,value=exclusion
+        require(all(str(c.get('exclude',{}).get(key,''))==value for c in calls if c.get('op') in ('ols','did','raw_did'))
+                and any(c.get('op') in ('ols','did','raw_did') for c in calls),f'估计前排除 {key}={value} 的记录')
+    if '固定效应' in q and 'firm_id' in q:
+        required={'firm_id','year'} if re.search(r'firm_id\s*(?:与|和|、)\s*year',q) else {'firm_id'}
+        fits=[c for c in calls if c.get('op')=='ols']
+        require(any(set(c.get('fe',[]))==required for c in fits),'按题意控制固定效应 '+', '.join(sorted(required)))
+        if re.search(r'再加入|再加',q):
+            require(any(not c.get('fe') for c in fits),'同时估计未加固定效应的基准模型')
+    extreme=re.search(r'定位\s*`?([A-Za-z_]\w*)`?\s*最大记录',q,flags=re.ASCII)
+    if extreme:
+        require(any(c['op']=='audit' and c.get('extreme')==extreme[1] for c in calls),'定位最大值对应的完整记录')
     if '聚类' in q and any(x in q for x in ['城市','省份']) and '不聚类' not in q:
         city='城市' in q
         units={'city','citycode'} if city else {'prov','provcode'}

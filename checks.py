@@ -12,6 +12,15 @@ def explicit_exclusion(q):
     match=re.search(r'剔除\s*`?([A-Za-z_]\w*)`?\s*(?:等于|=)\s*[`\"\']?([A-Za-z0-9_.-]+)',q,flags=re.ASCII)
     return match.groups() if match else None
 
+
+def adjacent_returns_request(q):
+    return '相邻收盘' in q and 'Retindex' in q and '非缺失' in q
+
+
+def sample_scope(call):
+    return tuple(tuple(sorted((name, str(value)) for name, value in call.get(kind, {}).items()))
+                 for kind in ('where', 'exclude'))
+
 def validate(q, calls):
     checked=[]
     def require(ok,message):
@@ -32,6 +41,10 @@ def validate(q, calls):
         require(any(c['op']=='audit' and c.get('by')==[by] and value in c.get('cols',[])
                     and ('全表' not in q or not (c.get('where') or c.get('exclude'))) for c in calls),
                 f'按 {by} 分组汇总 {value}，使用 audit，by=["{by}"], cols=["{value}"]；全表合计不得筛除记录')
+    if adjacent_returns_request(q):
+        require(any(c.get('op')=='series' and c.get('by')==['Indexcd']
+                    and c.get('cols')==['Trddt','Clsindex','Retindex'] and not any(sample_scope(c))
+                    for c in calls),'使用 series，by=["Indexcd"]，cols=["Trddt","Clsindex","Retindex"]，不筛除样本；分别读取 adjacent_returns 和 returns')
     exclusion=explicit_exclusion(q)
     if exclusion:
         key,value=exclusion
@@ -91,8 +104,9 @@ def validate(q, calls):
             long=matching(terms|{extra[1]})
             require(bool(long),'长模型保留原解释变量并加入 '+extra[1])
             if '短模型' in q:
-                require(any(a.get('file')==b.get('file') for a in matching(terms) for b in long),
-                        '用同一数据文件估计短模型和长模型')
+                require(any(a.get('file')==b.get('file') and sample_scope(a)==sample_scope(b)
+                            for a in matching(terms) for b in long),
+                        '用同一数据文件和筛选条件估计短模型和长模型')
             if '拐点' in q and '常规协方差' in q:
                 require(any(c.get('peak') and c['peak']+':'+c['peak'] in terms
                             and c.get('se',['classic'])==['classic'] for c in long),
@@ -106,7 +120,7 @@ def validate(q, calls):
         if '常规' in q:hc.add('classic')
         groups={}
         for c in models:
-            key=(c.get('file'),c.get('y'),frozenset(c.get('x',[])),frozenset(c.get('fe',[])))
+            key=(c.get('file'),c.get('y'),frozenset(c.get('x',[])),frozenset(c.get('fe',[])),sample_scope(c))
             if not c.get('cluster'):
                 groups.setdefault(key,set()).update(c.get('se',['classic']))
         require(any(hc<=types for types in groups.values()),'同一模型覆盖标准误 '+', '.join(sorted(hc)))

@@ -18,6 +18,59 @@ const fmt = (v) =>
 const json = (v) => esc(JSON.stringify(v, null, 2));
 const table = (head, rows) =>
   `<div class="table-scroll"><table><thead><tr>${head.map((x) => `<th>${esc(x)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+// Only formatted text is emitted; model-provided HTML stays escaped.
+function answerInline(text) {
+  return String(text).split(/(`[^`\n]+`|\\\([^\n]*?\\\)|\$\$[\s\S]*?\$\$|\$[^\n$]+\$)/g).map(part => {
+    if (part.startsWith('`') && part.endsWith('`')) return `<code>${esc(part.slice(1,-1))}</code>`;
+    if (part.startsWith('\\(') || part.startsWith('$')) return esc(part);
+    return esc(part).replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>').replace(/\*([^*\n]+)\*/g,'<em>$1</em>');
+  }).join('');
+}
+function answerHtml(value) {
+  const lines = String(value ?? '').replace(/\r\n?/g,'\n').split('\n');
+  const blocks = [];
+  const cells = line => line.trim().replace(/^\||\|$/g,'').split(/(?<!\\)\|/).map(x=>x.trim().replace(/\\\|/g,'|'));
+  const separator = line => /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line || '');
+  for (let i=0;i<lines.length;i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    if (line.startsWith('```')) {
+      const body=[];
+      while (++i<lines.length && !lines[i].trim().startsWith('```')) body.push(lines[i]);
+      blocks.push(`<pre><code>${esc(body.join('\n'))}</code></pre>`); continue;
+    }
+    const mathEnd = line.startsWith('\\[') ? '\\]' : line.startsWith('$$') ? '$$' : '';
+    if (mathEnd) {
+      const body=[lines[i]];
+      while (!body.join('\n').trim().slice(2).endsWith(mathEnd) && i+1<lines.length) body.push(lines[++i]);
+      blocks.push(`<div class="math-block">${esc(body.join('\n'))}</div>`); continue;
+    }
+    if (line.includes('|') && separator(lines[i+1])) {
+      const head=cells(line), dividers=cells(lines[i+1]);
+      if (head.length===dividers.length) {
+        const rows=[]; i++;
+        while (i+1<lines.length && lines[i+1].includes('|') && cells(lines[i+1]).length===head.length) rows.push(cells(lines[++i]));
+        blocks.push(`<div class="table-scroll"><table><thead><tr>${head.map(c=>`<th>${answerInline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(c=>`<td>${answerInline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`); continue;
+      }
+    }
+    const heading=line.match(/^(#{1,6})\s+(.+)$/);
+    if (heading) { const level=Math.min(heading[1].length+2,6); blocks.push(`<h${level}>${answerInline(heading[2])}</h${level}>`); continue; }
+    const list=line.match(/^(?:[-+*]|\d+\.)\s+(.+)$/);
+    if (list) {
+      const ordered=/^\d+\./.test(line), items=[list[1]], pattern=ordered?/^\s*\d+\.\s+(.+)$/:/^\s*[-+*]\s+(.+)$/;
+      let match;
+      while ((match=(lines[i+1]||'').match(pattern))) { items.push(match[1]); i++; }
+      const type=ordered?'ol':'ul'; blocks.push(`<${type}>${items.map(item=>`<li>${answerInline(item)}</li>`).join('')}</${type}>`); continue;
+    }
+    blocks.push(`<p>${answerInline(lines[i])}</p>`);
+  }
+  return blocks.join('');
+}
+function renderAnswerMath(root) {
+  root.querySelectorAll('.rich-answer').forEach(el => {
+    window.renderMathInElement?.(el, {delimiters:[{left:'$$',right:'$$',display:true},{left:'\\[',right:'\\]',display:true},{left:'\\(',right:'\\)',display:false},{left:'$',right:'$',display:false}],throwOnError:false,trust:false});
+  });
+}
 async function api(path, body, method = "POST") {
   const headers = workspaceMode
     ? { "X-FinMetrics-Workspace": workspaceMode }
@@ -55,6 +108,7 @@ function click(selector, fn) {
 function dialog(title, content) {
   $("#dialog-title").textContent = title;
   $("#dialog-body").innerHTML = content;
+  renderAnswerMath($("#dialog-body"));
   if (!$("#dialog").open) $("#dialog").showModal();
 }
 click("#dialog-close", () => $("#dialog").close());
@@ -335,9 +389,7 @@ function renderChat() {
   $$("[data-turn]").forEach(
     (b) => (b.onclick = () => showResult(Number(b.dataset.turn))),
   );
-  $$(".answer").forEach((el) =>
-    window.renderMathInElement?.(el, { throwOnError: false, trust: false }),
-  );
+  renderAnswerMath($("#chat-messages"));
   const ids = conv?.datasets || [];
   $("#selected-data").innerHTML = ids
     .map(
@@ -370,7 +422,7 @@ function renderChat() {
   $("#chat-scroll").scrollTop = $("#chat-scroll").scrollHeight;
 }
 function resultView(result) {
-  let html = `<div class="answer">${esc(result.reply)}</div>`;
+  let html = `<div class="answer rich-answer">${answerHtml(result.reply)}</div>`;
   if (result.comparison) {
     const c = result.comparison;
     html += table(
@@ -461,6 +513,7 @@ function showResult(i) {
 function openDetail(title, content) {
   $("#detail-title").textContent = title;
   $("#detail-body").innerHTML = content;
+  renderAnswerMath($("#detail-body"));
   $("#detail").hidden = false;
 }
 click("#close-detail", () => {
@@ -1035,8 +1088,11 @@ async function selectTask(qid) {
     $("#trial-result").textContent = "正在独立试跑…";
     try {
       const result = await api("chat", { qid, model, authorize: true });
-      if (selectedTask === qid)
-        $("#trial-result").innerHTML = resultView(result);
+      if (selectedTask === qid) {
+        $("#trial-result").innerHTML = `<div class="trial-result-heading">${tag(result.status)} <span class="muted">${esc(result.model)} · ${fmt(result.seconds)} 秒 · ${fmt(result.tokens)} Tokens</span><button class="text-button" id="open-trial-history">查看试跑记录 ↗</button></div>` + resultView(result);
+        renderAnswerMath($("#trial-result"));
+        click("#open-trial-history", async () => { courseTab="trials"; await renderCourse(); });
+      }
     } finally {
       if (selectedTask === qid) $("#trial").disabled = false;
     }
@@ -1048,6 +1104,7 @@ for (const id of ["#bank-search", "#bank-module", "#bank-files"])
     renderBank,
   );
 $("#phase").onchange = action(async () => {
+  trialSelected.clear();
   selectedTask = null;
   $("#task-detail").innerHTML = "从左侧选择题目查看原题、附件字典及试跑。";
   $("#task-detail").classList.add("empty");
@@ -1061,17 +1118,102 @@ $$("[data-course-tab]").forEach(
     })),
 );
 async function renderCourse() {
+  $("[data-course-tab='trials']").hidden = reviewerMode;
+  $("[data-course-tab='formal']").hidden = reviewerMode;
+  $("#open-formal").hidden = reviewerMode;
   $$("[data-course-tab]").forEach((b) =>
     b.classList.toggle("active", b.dataset.courseTab === courseTab),
   );
-  for (const tab of ["bank", "review", "report"])
+  for (const tab of ["bank", "trials", "formal", "review", "report"])
     $("#course-" + tab).hidden = tab !== courseTab;
   if (courseTab === "bank") renderBank();
+  else if (courseTab === "trials") await renderTrials();
+  else if (courseTab === "formal") await renderFormal();
   else if (courseTab === "review") await renderReview();
   else await renderReport();
 }
+click("#open-formal", async () => {
+  courseTab = "formal";
+  await renderCourse();
+});
+async function renderFormal() {
+  const root = $("#course-formal");
+  const batch = phase();
+  root.innerHTML = '<div class="surface empty">正在读取本机正式记录…</div>';
+  const data = await api("formal-progress?phase=" + batch);
+  if (batch !== phase() || courseTab !== "formal" || reviewerMode) return;
+  const counts = data.counts;
+  const recorded = counts.完成 + counts.运行失败;
+  const state = recorded === data.total ? "答题记录齐备" : data.rows.some(row => row.status !== "待执行") ? "已有正式运行记录" : "本批尚未开始";
+  const preflight = `python run_v4.py --phase ${batch} --owner A`;
+  const execute = `${preflight} --live`;
+  const rebuild = `${preflight} --export`;
+  root.innerHTML = `<div class="surface formal-card">
+    <div class="trial-header"><div><h2>正式测评 · 第 ${batch} 批</h2><p class="muted">SELF（A）正式独立答题记录 · 本机当前程序目录</p></div><span class="tag formal-tag">计入正式评分流程</span></div>
+    <div class="formal-overview"><div><small>正式执行状态</small><strong>${esc(state)}</strong><p>${recorded} / ${data.total} 道已记录，等待三方统一评分。</p></div><div><small>版本锁</small><strong>${esc(data.version)}</strong><p>${data.model ? esc(data.model) : '首次正式执行时生成'}</p></div><div><small>本批记录</small><strong>${counts.完成} 道完成 · ${counts.运行失败} 道失败</strong><p>${counts.待执行} 道待执行 · ${counts.待核对 + counts.记录异常} 道需核对</p></div></div>
+    <div class="formal-progress"><progress value="${recorded}" max="${data.total}" aria-label="正式执行记录进度"></progress><span>${recorded}/${data.total}</span><button id="formal-refresh">刷新进度</button></div>
+    <p class="note">在冻结的程序副本中按小组开测安排执行正式命令。确认输入 RUN 后才会开始联网运行并保存正式记录；此页面仅显示进度和命令。</p>
+    <div class="formal-commands"><h3>正式执行步骤</h3>
+    <section><div><h4>题包预检</h4><p class="muted">检查题目、附件与字典，无模型费用。</p></div><code>${esc(preflight)}</code><button data-formal-copy="${esc(preflight)}">复制命令</button></section>
+    <section><div><h4>正式运行</h4><p class="muted">逐题独立执行，保留每题首轮结果。</p></div><code>${esc(execute)}</code><button class="primary" data-formal-copy="${esc(execute)}">复制正式命令</button></section>
+    <section><div><h4>重建正式记录表</h4><p class="muted">读取已保存的原答，无模型费用。</p></div><code>${esc(rebuild)}</code><button data-formal-copy="${esc(rebuild)}">复制命令</button></section></div>
+    <details class="formal-detail"><summary>逐题进度及正式文件</summary><p class="muted">runs_v4/${batch}/A_SELF.csv · ${data.csv_available ? '已生成' : '尚未生成'}<br>runs_v4/${batch}/SELF/ · 原答 JSON<br>runs_v4/version.json · 版本锁</p>${table(["题号", "研究任务", "执行状态"], data.rows.map(row => [esc(row.qid), esc(row.skill), tag(row.status)]))}</details>
+    <div class="formal-foot muted">题库试跑记录用于开发验证。正式答题原件由 C 在评审工作区回收、复核并计分。若 A 使用另一台电脑或程序副本，以其实际交回的记录为准。</div>
+  </div>`;
+  click("#formal-refresh", renderFormal);
+  $$('[data-formal-copy]').forEach(button => button.onclick = action(async () => {
+    await navigator.clipboard.writeText(button.dataset.formalCopy);
+    notice("命令已复制");
+  }));
+}
 function reviewDisabled() {
-  return `<div class="surface empty"><h2>进入评审工作区</h2><p>三方答卷回收、匿名判分及成绩导出在评审工作区完成。</p><div><button class="primary" data-review-switch>切换到评审工作区</button></div></div>`;
+  return `<div class="surface workspace-gate"><div class="workspace-gate-content"><h2>进入评审工作区</h2><p>三方答卷回收、匿名判分及成绩导出在评审工作区完成。</p><button class="primary" data-review-switch>切换到评审工作区</button></div></div>`;
+}
+let trials = [];
+const trialSelected = new Set();
+function trialTime(value) {
+  return value ? new Date(value).toLocaleString('zh-CN',{hour12:false}) : '历史记录';
+}
+async function renderTrials() {
+  const root = $("#course-trials"), requestedPhase=phase();
+  root.innerHTML='<div class="surface empty">正在加载试跑记录…</div>';
+  const records=await api('trials?phase='+requestedPhase);
+  if (phase()!==requestedPhase || courseTab!=='trials' || reviewerMode) return;
+  trials=records;
+  for (const id of trialSelected) if (!trials.some(r=>r.id===id)) trialSelected.delete(id);
+  root.innerHTML=`<div class="surface trial-surface"><div class="trial-header"><div><h2>试跑记录</h2><p class="muted">每次运行独立保存。选择本批记录导出 CSV 或原始计算证据，供功能检验和汇报使用。</p></div><span class="tag">试跑 · 不计分</span></div><div class="trial-tools"><div class="toolbar trial-filters"><input id="trial-search" aria-label="搜索题号或任务" placeholder="搜索题号或任务"><select id="trial-source" aria-label="记录来源"><option value="">全部来源</option><option>题库试跑</option><option>分析对话</option></select><select id="trial-status" aria-label="运行状态"><option value="">全部状态</option><option>完成</option><option>运行失败</option></select></div><button id="trial-refresh">刷新</button></div><div class="trial-export-bar"><div><strong id="trial-selected-count">已选 0 条</strong><span id="trial-visible-count" class="muted"></span><button class="text-button" id="trial-clear">清空选择</button></div><div class="toolbar"><button id="trial-export-json">原始证据 JSON</button><button class="primary" id="trial-export-csv">导出选中 CSV</button></div></div><div id="trial-list"></div></div>`;
+  for (const selector of ['#trial-search','#trial-source','#trial-status']) $(selector).oninput=renderTrialList;
+  click('#trial-refresh',renderTrials);
+  click('#trial-clear',()=>{trialSelected.clear();renderTrialList();});
+  click('#trial-export-csv',()=>downloadTrials('.csv'));
+  click('#trial-export-json',()=>downloadTrials('.json'));
+  renderTrialList();
+}
+function renderTrialList() {
+  const search=$('#trial-search').value.trim().toLowerCase(), source=$('#trial-source').value, status=$('#trial-status').value;
+  const visible=trials.filter(r=>(!source||r.source===source)&&(!status||r.status===status)&&[r.qid,r.skill,r.title,r.model].some(v=>String(v||'').toLowerCase().includes(search)));
+  const checked=visible.length>0&&visible.every(r=>trialSelected.has(r.id));
+  const rows=visible.map(r=>`<tr><td><input type="checkbox" data-trial-id="${esc(r.id)}" aria-label="选择 ${esc(r.qid)} ${esc(r.source)}" ${trialSelected.has(r.id)?'checked':''}></td><td><b>${esc(r.qid)}</b><small>${esc(r.skill)}</small></td><td>${esc(r.source)}${r.title?`<small>${esc(r.title)}</small>`:''}</td><td>${esc(trialTime(r.created_at))}</td><td>${esc(r.model)}</td><td>${tag(r.status)}</td><td>${fmt(r.seconds)}</td><td>${fmt(r.tokens)}</td><td><button class="text-button" data-trial-view="${esc(r.id)}">查看 ↗</button></td></tr>`).join('');
+  $('#trial-list').innerHTML=visible.length ? `<div class="table-scroll"><table class="trial-table"><thead><tr><th><input type="checkbox" id="trial-select-all" aria-label="全选当前筛选记录" ${checked?'checked':''}></th><th>题目</th><th>来源</th><th>运行时间</th><th>模型</th><th>状态</th><th>秒</th><th>Tokens</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="empty">没有匹配的试跑记录</div>';
+  if (visible.length) {
+    $('#trial-select-all').indeterminate=!checked&&visible.some(r=>trialSelected.has(r.id));
+    $('#trial-select-all').onchange=e=>{for (const r of visible) e.target.checked?trialSelected.add(r.id):trialSelected.delete(r.id);renderTrialList();};
+  }
+  $$("[data-trial-id]").forEach(box=>box.onchange=()=>{box.checked?trialSelected.add(box.dataset.trialId):trialSelected.delete(box.dataset.trialId);renderTrialList();});
+  $$("[data-trial-view]").forEach(button=>button.onclick=action(async()=>{
+    const record=await api('trials?phase='+phase()+'&id='+encodeURIComponent(button.dataset.trialView));
+    dialog(`${record.qid} · ${record.source}`,`<p class="muted">${esc(record.title||trialTime(record.created_at))} · ${esc(record.result.model)}</p><p class="trial-question">${esc(record.result.question)}</p>${resultView(record.result)}`);
+  }));
+  $('#trial-selected-count').textContent=`已选 ${trialSelected.size} 条`;
+  $('#trial-visible-count').textContent=`当前 ${visible.length} / ${trials.length} 条`;
+  for (const selector of ['#trial-export-csv','#trial-export-json','#trial-clear']) $(selector).disabled=!trialSelected.size;
+}
+async function downloadTrials(suffix) {
+  if (!trialSelected.size) return;
+  const result=await api('trials/export',{phase:phase(),ids:[...trialSelected]});
+  const [name,content]=Object.entries(result.files).find(([name])=>name.endsWith(suffix));
+  download(name,content,suffix==='.csv'?'text/csv;charset=utf-8':'application/json');
+  notice(`已导出 ${result.count} 条试跑记录`,'success');
 }
 function metric(label, value, sub = "") {
   return `<div class="metric"><small>${esc(label)}</small><b>${esc(value)}</b><small>${esc(sub)}</small></div>`;
@@ -1305,7 +1447,8 @@ async function openReview(qid, slot = "") {
     return;
   }
   const r = data.rule;
-  root.innerHTML = `<div class="review-grid"><div class="review-card"><div class="row"><h2>${esc(data.task.qid)} · 匿名答卷 ${esc(data.anonymous)}</h2>${tag(data.run_status)}</div><h3 class="section-title">原题</h3><p>${esc(data.task.question)}</p><h3 class="section-title">答卷正文</h3>${data.identity_warning ? '<p class="note warning">正文包含可能暴露身份的文字，已对已知系统名称做匿名处理。</p>' : ""}<div class="answer" id="anonymous-answer">${esc(data.answer)}</div><button id="quote-answer" class="text-button">引用选中文字</button></div><div class="review-card"><h2>判分依据 ${r ? "· V" + r.version : ""}</h2>${r ? `<p class="note">${esc(r.reference)}</p>${criteria.map((c) => `<div class="criterion"><b>${c}</b><p>${esc(r.criteria[c] || "不适用")}</p><select data-check="${c}" ${!r.criteria[c].trim() ? "disabled" : ""}>${(r.criteria[c].trim() ? ["待核查", "通过", "未通过"] : ["不适用"]).map((v) => `<option ${data.detail?.checks?.[c] === v ? "selected" : ""}>${v}</option>`).join("")}</select></div>`).join("")}<button id="all-pass" class="text-button">全部适用项通过</button><label class="field">引用证据<textarea id="grade-evidence">${esc(data.detail?.evidence || "")}</textarea></label><label class="field">判分或争议理由<textarea id="grade-reason">${esc(data.detail?.reason || "")}</textarea></label><label class="field">评审人<input id="grade-reviewer" value="${esc(data.detail?.reviewer || localStorage.getItem("fin-reviewer") || "")}"></label><div class="toolbar"><button data-save-grade="草稿">保存草稿</button><button data-save-grade="待复核">标为争议</button><button data-save-grade="定稿" class="primary">确认判分</button></div>` : '<p class="note warning">本题判分依据尚未确认。</p><button id="confirm-rule">确认本题判据</button>'}</div></div>`;
+  root.innerHTML = `<div class="review-grid"><div class="review-card"><div class="row"><h2>${esc(data.task.qid)} · 匿名答卷 ${esc(data.anonymous)}</h2>${tag(data.run_status)}</div><h3 class="section-title">原题</h3><p>${esc(data.task.question)}</p><h3 class="section-title">答卷正文</h3>${data.identity_warning ? '<p class="note warning">正文包含可能暴露身份的文字，已对已知系统名称做匿名处理。</p>' : ""}<div class="answer rich-answer" id="anonymous-answer">${answerHtml(data.answer)}</div><button id="quote-answer" class="text-button">引用选中文字</button></div><div class="review-card"><h2>判分依据 ${r ? "· V" + r.version : ""}</h2>${r ? `<p class="note">${esc(r.reference)}</p>${criteria.map((c) => `<div class="criterion"><b>${c}</b><p>${esc(r.criteria[c] || "不适用")}</p><select data-check="${c}" ${!r.criteria[c].trim() ? "disabled" : ""}>${(r.criteria[c].trim() ? ["待核查", "通过", "未通过"] : ["不适用"]).map((v) => `<option ${data.detail?.checks?.[c] === v ? "selected" : ""}>${v}</option>`).join("")}</select></div>`).join("")}<button id="all-pass" class="text-button">全部适用项通过</button><label class="field">引用证据<textarea id="grade-evidence">${esc(data.detail?.evidence || "")}</textarea></label><label class="field">判分或争议理由<textarea id="grade-reason">${esc(data.detail?.reason || "")}</textarea></label><label class="field">评审人<input id="grade-reviewer" value="${esc(data.detail?.reviewer || localStorage.getItem("fin-reviewer") || "")}"></label><div class="toolbar"><button data-save-grade="草稿">保存草稿</button><button data-save-grade="待复核">标为争议</button><button data-save-grade="定稿" class="primary">确认判分</button></div>` : '<p class="note warning">本题判分依据尚未确认。</p><button id="confirm-rule">确认本题判据</button>'}</div></div>`;
+  renderAnswerMath(root);
   if (!r) {
     click("#confirm-rule", () => ruleEditor(data.task.qid));
     return;
@@ -1411,7 +1554,7 @@ function showAnswerComparison(c, q) {
   const answers = c.answers[q];
   dialog(
     q + " · 三方原答和评分",
-    `<div class="note">参考依据：${esc(c.rules[q].reference)}</div>${systems.map((s) => `<div class="result-box"><h3>${esc(systemName[s])} · ${answers[s].score} 分</h3><div class="answer">${esc(answers[s].answer)}</div><details><summary>五项复核与证据</summary><pre>${json(answers[s].detail)}</pre></details></div>`).join("")}`,
+    `<div class="note">参考依据：${esc(c.rules[q].reference)}</div>${systems.map((s) => `<div class="result-box"><h3>${esc(systemName[s])} · ${answers[s].score} 分</h3><div class="answer rich-answer">${answerHtml(answers[s].answer)}</div><details><summary>五项复核与证据</summary><pre>${json(answers[s].detail)}</pre></details></div>`).join("")}`,
   );
 }
 async function renderReport() {

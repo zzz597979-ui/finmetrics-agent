@@ -7,6 +7,7 @@ import re
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -187,7 +188,7 @@ class Research:
                         result['parent'] = t['id']
                     elif all(word in question for word in ('工资对数','教育年限','回归','经验','平方','性别','城乡')) and not any(word in question for word in ('能力','ability','不控制','不含')) and all(c in cols for c in ('log_wage','educ','exper','female','urban')):
                         calls = [dict(file=name, op='ols', y='log_wage', x=['educ','exper','exper:exper','female','urban'], se=['HC1'] if 'HC1' in question else ['classic'])]
-                    elif '缺失' in question and not any(word in question for word in ('DID','定位','分组','比例','联合','核对','×','固定效应')):
+                    elif '缺失' in question and not any(word in question for word in ('DID','定位','分组','比例','联合','核对','×','固定效应','收益','相邻','连接','匹配','排序')):
                         if any(word in question for word in ('回归','删除','填补','插补','去重')):
                             raise ValueError('请先单独检查缺失，再明确回归或处理方案')
                         calls = [dict(file=name, op='audit', cols=[])]
@@ -226,7 +227,7 @@ class Research:
             except Exception as exc:
                 result.update(reply='运行失败 · '+str(exc), steps=[])
             result['seconds'] = round(time.perf_counter()-start,3)
-            turn = dict(id=uuid.uuid4().hex, datasets=list(ids), versions={i:hashlib.sha256(p.read_bytes()).hexdigest() for i,p in paths.items()}, result=result)
+            turn = dict(id=uuid.uuid4().hex, created_at=datetime.now(timezone.utc).isoformat(), datasets=list(ids), versions={i:hashlib.sha256(p.read_bytes()).hexdigest() for i,p in paths.items()}, result=result)
             conversation['turns'].append(turn)
             conversation['draft'] = ''
             if conversation['title']=='新对话':

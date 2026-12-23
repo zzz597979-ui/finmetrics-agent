@@ -90,7 +90,8 @@ class BackendTests(unittest.TestCase):
         long = dict(short, x=short['x'] + ['ability'])
         for i in (44, 45, 46):
             validate(question(i), [short, long])
-            for calls in ([long], [short, dict(long, x=['educ','ability'])]):
+            for calls in ([long], [short, dict(long, x=['educ','ability'])],
+                          [short, dict(long, exclude={'female':1})]):
                 with self.assertRaises(ValueError):
                     validate(question(i), calls)
         validate(question(47), [dict(long, peak='exper')])
@@ -103,6 +104,8 @@ class BackendTests(unittest.TestCase):
         validate(question(49), [base, dict(base, se=['HC1'])])
         with self.assertRaises(ValueError):
             validate(question(49), [base, dict(base, x=['x'], se=['HC1'])])
+        with self.assertRaises(ValueError):
+            validate(question(49), [base, dict(base, se=['HC1'], where={'w':1})])
         with self.assertRaises(ValueError):
             validate(question(50), [base])
         validate(question(50), [dict(base, bp=True)])

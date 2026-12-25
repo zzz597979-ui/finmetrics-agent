@@ -57,6 +57,24 @@ class Handler(BaseHTTPRequestHandler):
                         self.end_headers();self.wfile.write(file.read_bytes());return
                 if u.path=='/api/bank':return self.reply(list(BANK.values()))
                 if u.path=='/api/task':return self.reply(resolve(parse_qs(u.query)['qid'][0]))
+                if u.path in ('/api/retest/results', '/api/retest/zip', '/api/retest/csv'):
+                    if reviewer or self.headers.get('X-FinMetrics-Workspace') != 'research':
+                        return self.reply({'error':'请在研究工作区查看复测结果'},403)
+                    from evaluation import retest
+                    phase = int(parse_qs(u.query)['phase'][0])
+                    rows = retest.results(phase, self.server.review)
+                    kind = u.path.rsplit('/', 1)[-1]
+                    if kind == 'results':
+                        return self.reply(rows)
+                    blob = retest.archive(phase, rows) if kind == 'zip' else retest.report_csv(rows)
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/zip' if kind == 'zip' else 'text/csv; charset=utf-8')
+                    self.send_header('Content-Disposition', f'attachment; filename="FinMetrics-retest-P{phase}.{kind}"')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Content-Length', str(len(blob)))
+                    self.end_headers()
+                    self.wfile.write(blob)
+                    return
                 if u.path=='/api/formal-progress':
                     if reviewer:return self.reply({'error':'正式运行进度在研究工作区查看'},403)
                     params = parse_qs(u.query)
@@ -148,6 +166,11 @@ class Handler(BaseHTTPRequestHandler):
                 limit=64_000_000 if u.path in ('/api/v4/imports/preview','/api/datasets') else 1_000_000
                 if not 0<size<=limit:raise ValueError('请求长度超限')
                 body=json.loads(self.rfile.read(size))
+                if u.path == '/api/retest/grade':
+                    if reviewer or self.headers.get('X-FinMetrics-Workspace') != 'research' or self.command != 'POST':
+                        return self.reply({'error':'请在研究工作区评阅复测答卷'},403)
+                    from evaluation import retest
+                    return self.reply(retest.grade(body, self.server.review))
                 if u.path in ('/api/formal/preflight', '/api/formal/start'):
                     if reviewer:
                         return self.reply({'error':'测评执行仅限研究工作区'},403)

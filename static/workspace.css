@@ -955,6 +955,8 @@ select:focus-visible {
 .assessment-context { display: flex; flex-wrap: wrap; gap: 8px 11px; align-items: center; margin-bottom: 14px; color: var(--muted); font-size: 13px; }
 .assessment-context .text-button { margin-left: auto; }
 .formal-card { padding: 24px; }
+.retest-summary { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-bottom: 16px; }
+.retest-summary strong { font-size: 18px; }
 .formal-tag { background: var(--accent-action); color: var(--accent-ink); }
 .formal-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 .formal-overview > div { border: 1px solid var(--line); border-radius: 10px; padding: 16px; background: var(--bg); }
@@ -1541,6 +1543,58 @@ dialog::backdrop {
 #dialog-body {
   padding: 20px;
   overflow: auto;
+}
+/* Keep both scrollbars on the visible edge of the score list. */
+dialog[open]:has(.retest-table) {
+  display: flex;
+  flex-direction: column;
+  max-height: 88dvh;
+  overflow: hidden;
+}
+dialog:has(.retest-table) .dialog-head { flex: none; }
+#dialog-body:has(.retest-table) {
+  display: flex;
+  min-height: 0;
+  padding: 12px 16px;
+  overflow: hidden;
+}
+.retest-table {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: scroll;
+  scrollbar-color: #879ca9 #edf1f4;
+}
+.retest-table table {
+  min-width: 740px;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: center;
+}
+.retest-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.retest-table th:first-child { z-index: 3; }
+.retest-table :is(th, td):nth-child(4) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  line-height: 1.65;
+}
+.retest-table :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+  background: white;
+  border-left: 1px solid var(--line);
+}
+.retest-table th:last-child { background: var(--bg); z-index: 3; }
+.retest-table:focus-visible { outline: 2px solid var(--accent-border); }
+@media (max-width: 600px) {
+  .retest-table table { min-width: 500px; }
+  .retest-table :is(th, td) { padding: 8px 6px; }
+  .retest-table :is(th, td):last-child { right: auto; }
 }
 #notice {
   position: fixed;

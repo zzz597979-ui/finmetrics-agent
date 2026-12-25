@@ -58,8 +58,13 @@ def fit(frame, spec):
         if np.linalg.matrix_rank(r)<len(cols): raise ValueError("完全共线或常数列")
         return {"n":n,"VIF":dict(zip(cols,np.diag(np.linalg.inv(r)))),"corr":df[cols].corr().to_dict()}
     if op=="raw_did":
+        if len(cols)!=2 or len(set(cols))!=2 or not y or y in cols:
+            raise ValueError("双差需要两个不同的分组字段和一个因变量")
         t,s=cols
+        if any(set(df[c])!={0,1} for c in cols):
+            raise ValueError("双差分组必须为 0/1，且两组均有记录")
         m=df.groupby([t,s])[y].mean().unstack()
+        if m.isna().any().any():raise ValueError("双差缺少有效分组均值")
         effect=(m.loc[1,1]-m.loc[1,0])-(m.loc[0,1]-m.loc[0,0])
         return {"n":n,"means":m.to_dict(),"DID":effect,"DID_x100":100*effect}
     if op not in ("ols","did") or not terms or not y:
@@ -81,6 +86,15 @@ def fit(frame, spec):
     hat=(pinv.T*z).sum(axis=1)
     out={"n":n,"excluded":len(frame)-n,"FE":fe,"R2":1-rss/np.sum((v-v.mean())**2),"estimates":{}}
     out["sample_id"] = hashlib.sha256(df.index.to_numpy(dtype="<i8").tobytes()).hexdigest()
+    if spec.get('association'):
+        target, control = spec['association']
+        if target == control or any(c not in terms or ':' in c for c in (target, control)):
+            raise ValueError('关联核验需要两个不同的主效应变量')
+        # Regress the added control on the reduced design, including its intercept.
+        reduced = np.delete(z, terms.index(control) + 1, axis=1)
+        slope = np.linalg.lstsq(reduced, col(control), rcond=None)[0][terms.index(target) + 1]
+        out['association'] = dict(target=target, control=control,
+                                  pearson=float(df[target].corr(df[control])), slope=float(slope))
     for method in (["cluster"] if group else spec.get("se",["classic"])):
         if method=="classic":cov=inv*rss/(n-k)
         elif method in ("HC0","HC1","HC2","HC3"):

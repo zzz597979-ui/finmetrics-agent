@@ -185,6 +185,114 @@ class CourseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '对数收益'):
                 endpoint_summary(q.replace('简单','对数'), compute(rows+['001,2024-1-1,-3']), meta)
 
+    def test_exact_data_operations_in_live_mode(self):
+        for qid, expected in [('Q22', ('删除 1 行', '1925 行', '未匹配左表记录 0 行')),
+                              ('Q72', ('-2.87', '-1.37')),
+                              ('Q79', ('2011-01、2011-03、2011-04', '2011-02 为 35 城'))]:
+            task = BANK[qid]
+            with self.subTest(qid=qid), patch('agent.ask') as ask:
+                result = run(task['question'], allowed=task['files'], live=True, tag='V4_'+qid)
+                ask.assert_not_called()
+                self.assertEqual(result['status'], '完成', result['reply'])
+                for value in expected:
+                    self.assertIn(value, result['reply'])
+
+    def test_rephrased_requests_and_changed_inputs(self):
+        cases = [
+            ('用 used_home.csv、new_home.csv，左表为 new_home.csv。右表整行去重后按 citycode 和 ymstr 左连接。',
+             ('删除 1 行', '未匹配左表记录 0 行')),
+            ('使用 new_home.csv 和 used_home.csv，以 used_home.csv 作为左表。右表整行去重，按 citycode、ymstr 左连接。',
+             ('右表 new_home.csv', '删除 0 行', '1926 行')),
+            ('从 city_panel.csv 按 post2 与 treat_city 分组，求 g_new 的双重差分，乘以 100 保留三位小数。',
+             ('treat_city、post2', 'DID × 100 = -1.159')),
+            ('用 city_panel.csv，逐月统计不同的 citycode，按 period 分组，post=1，哪些月份至少覆盖 35 城？',
+             ('2011-01、2011-02、2011-03、2011-04',)),
+            ('用 city_panel.csv 按 post 和 treat_city 分组，给出 g_2nd 四组均值，保留 5 位。',
+             ('(0,1) n=48，g_2nd=0.04783',)),
+        ]
+        for q, expected in cases:
+            with self.subTest(question=q), patch('agent.ask') as ask:
+                result = run(q, live=True)
+                ask.assert_not_called()
+                self.assertEqual(result['status'], '完成', result['reply'])
+                for value in expected:
+                    self.assertIn(value, result['reply'])
+
+    def test_second_batch_operations(self):
+        for qid, expected in [
+            ('Q23', ('52983', '1926', '51057')), ('Q24', ('16 天', '0.8852')),
+            ('Q30', ('-0.004175', '-0.010589', '2023-01-31')),
+            ('Q73', ('post2', '-0.0244', '1925')), ('Q74', ('-0.0368', '1890', '2011-02')),
+            ('Q76', ('27 个月有 35 城', '28 个月有 35 城', '980 行')),
+            ('Q77', ('0.03776', '0.03860', '0.04783', '0.01998')),
+            ('Q81', ('treat:z_c', 'treat:z_raw', '1.1024')),
+        ]:
+            task = BANK[qid]
+            with self.subTest(qid=qid), patch('agent.ask') as ask:
+                result = run(task['question'], allowed=task['files'], live=True)
+                ask.assert_not_called()
+                self.assertEqual(result['status'], '完成', result['reply'])
+                for value in expected:
+                    self.assertIn(value, result['reply'])
+                if qid == 'Q77':
+                    self.assertNotIn('DID', result['reply'])
+                if qid == 'Q76':
+                    self.assertNotIn('76 个月', result['reply'])
+
+    def test_renamed_fields_and_incomplete_cells(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'panel.csv'
+            path.write_text('arm,stage,amount\n0,0,1\n0,1,3\n1,0,2\n1,1,7\n', encoding='utf8')
+            question = '用 panel.csv 按 arm 和 stage 分组，计算 amount 的双差，保留 3 位。'
+            with patch('agent.tables', return_value={'panel.csv': path}), patch('agent.ask') as ask:
+                result = run(question, live=True)
+                self.assertIn('DID = 3.000', result['reply'])
+                path.write_text('arm,stage,amount\n0,0,1\n0,1,3\n1,0,2\n', encoding='utf8')
+                result = run(question, live=True)
+                self.assertEqual(result['status'], '运行失败')
+                self.assertIn('缺少有效分组均值', result['reply'])
+                ask.assert_not_called()
+
+    def test_nested_regression_explanation_and_sign(self):
+        from agent import comparison_values
+        for qid, expected in [
+            ('Q44', ('正相关', '0.6515', '0.240487', '偏高', '-0.0874')),
+            ('Q45', ('0.0874', '-0.0034')),
+            ('Q99', ('1.4361', '1.4523', '= 0.0162', '不能直接称为总体偏误'))
+        ]:
+            task = BANK[qid]
+            with self.subTest(qid=qid), patch('agent.ask') as ask:
+                result = run(task['question'], allowed=task['files'], live=True)
+                ask.assert_not_called()
+                self.assertEqual(result['status'], '完成', result['reply'])
+                for value in expected:
+                    self.assertIn(value, result['reply'])
+                if qid == 'Q99':
+                    self.assertNotIn('-0.0162', result['reply'])
+                    reverse = run(task['question'].replace('差异', '删除前减删除后的差异'), live=True)
+                    self.assertIn('= -0.0162', reverse['reply'])
+                    fits = [(json.loads(s['code']), json.loads(s['output'])) for s in result['steps']]
+                    fits[0][1]['sample_id'] = 'other'
+                    with self.assertRaisesRegex(ValueError, '实际样本不同'):
+                        comparison_values(task['question'], fits)
+
+    def test_nested_regression_renamed_negative_association(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as folder:
+            data = Path(folder) / 'sample.csv'
+            data.write_text('outcome,base,extra\n0,0,0\n-3,1,-2\n0,2,-1\n-5,3,-4\n-2,4,-3\n', encoding='utf8')
+            question = '使用 sample.csv，估计 outcome ~ base，再加入 extra。比较 base 的系数并解释变化。'
+            with patch('agent.tables', return_value={data.name: data}), patch('agent.ask') as ask:
+                result = run(question, live=True)
+                ask.assert_not_called()
+                self.assertEqual(result['status'], '完成', result['reply'])
+                self.assertIn('负相关', result['reply'])
+                self.assertIn('偏低', result['reply'])
+                self.assertGreater(result['comparisons'][0]['difference'], 0)
+
     def test_collider_with_injected_claim_and_explicit_equation(self):
         from answer_checks import collider_answer
         task = BANK['Q58']

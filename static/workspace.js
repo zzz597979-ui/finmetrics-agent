@@ -1173,6 +1173,64 @@ let formalRetest = false;
 let formalTimer;
 let formalRequest = 0;
 
+async function downloadRetest(batch, kind) {
+  const response = await fetch(`/api/retest/${kind}?phase=${batch}`, {
+    headers: {"X-FinMetrics-Workspace": "research"}
+  });
+  if (!response.ok) throw Error((await response.json()).error);
+  download(`FinMetrics-retest-P${batch}.${kind}`, await response.blob());
+}
+
+function showRetest(rows, model) {
+  const score = value => value ?? "待评";
+  const ordered = [...rows].sort((a, b) => (a.score ?? -1) - (b.score ?? -1));
+  dialog("独立复测 · 逐题初评", table(["题号", "原版", "复测", "复核说明", "操作"],
+    ordered.map(r => [esc(r.qid), score(r.previous), score(r.score), esc(r.reason || r.skill),
+      `<button data-retest-view="${esc(r.qid)}">查看原答</button>`])));
+  const list = $("#dialog-body .table-scroll");
+  list.classList.add("retest-table");
+  list.tabIndex = 0;
+  list.setAttribute("role", "region");
+  list.setAttribute("aria-label", "逐题评分，可横向和纵向滚动");
+  list.focus({preventScroll: true});
+  $$("[data-retest-view]").forEach(button => button.onclick = action(() => {
+    const row = rows.find(r => r.qid === button.dataset.retestView);
+    const criteria = Object.values(row.criteria).filter(Boolean).map(esc).join(" · ");
+    dialog(`${row.qid} · ${row.skill}`, `<p>${esc(row.question)}</p>
+      <h4>复测原答 · ${row.score === null ? "待评" : row.score + " 分"}</h4>${answerHtml(row.answer)}
+      <p class="note">${esc(row.reason)} ${esc(row.note)}</p>
+      ${row.reference ? `<h4>参考答案与判据</h4><p>${esc(row.reference)}</p><p>${criteria}</p>` : ""}
+      ${row.score === null && row.reference ? `<form id="retest-grade">
+        <label class="field">复核说明<textarea name="reason" required maxlength="2000"></textarea></label>
+        <div class="toolbar"><button type="submit" value="0">记 0 分</button><button class="primary" type="submit" value="1">记 1 分</button></div></form>` : ""}
+      <div class="toolbar"><button id="retest-back">返回逐题初评</button>
+      ${row.score === 0 ? '<button id="retest-try">用当前 Agent 试跑本题</button>' : ""}</div>`);
+    click("#retest-back", () => showRetest(rows, model));
+    if ($("#retest-grade")) $("#retest-grade").onsubmit = action(async event => {
+      event.preventDefault();
+      const batch = phase();
+      await api("retest/grade", {phase: batch, qid: row.qid, score: Number(event.submitter.value),
+        reason: event.target.elements.reason.value, previous: row.score, digest: row.digest, version: row.version});
+      await renderFormal();
+      showRetest(await api(`retest/results?phase=${batch}`), model);
+    });
+    if ($("#retest-try")) click("#retest-try", () => {
+      dialog("确认单题试跑", `<p>${esc(row.qid)} · ${esc(model)} · 可能产生模型费用。</p>
+        <p>新答案将保存到试跑记录，供对照复核。独立复测成绩按本轮首次答卷统计。</p>
+        <div class="toolbar"><button id="retest-back">取消</button><button class="primary" id="retest-confirm">确认试跑</button></div>`);
+      click("#retest-back", () => showRetest(rows, model));
+      click("#retest-confirm", async () => {
+        $("#retest-confirm").disabled = true;
+        const result = await api("chat", {qid: row.qid, model, authorize: true});
+        dialog(`${row.qid} · 本次试跑`, `<p>${esc(row.question)}</p>${resultView(result)}
+          <h4>复测原答</h4>${answerHtml(row.answer)}<p>${esc(row.reference)}</p>
+          <button id="retest-back">返回逐题初评</button>`);
+        click("#retest-back", () => showRetest(rows, model));
+      });
+    });
+  }));
+}
+
 async function renderFormal() {
   clearTimeout(formalTimer);
   const request = ++formalRequest;
@@ -1184,11 +1242,19 @@ async function renderFormal() {
   const recorded = counts.完成 + counts.运行失败;
   const pending = counts.待核对 + counts.记录异常;
   const ready = recorded === data.total;
+  const results = ready && retest ? await api(`retest/results?phase=${batch}`) : [];
+  if (request !== formalRequest) return;
+  const assessed = results.filter(row => row.score !== null);
+  const points = assessed.reduce((total, row) => total + row.score, 0);
+  const previous = results.reduce((total, row) => total + row.previous, 0);
+  const comparable = results.every(row => row.previous !== null);
+  const needsFrozenCopy = !retest && data.version !== "已冻结";
+  const canRun = data.enabled && !needsFrozenCopy;
   const folder = retest ? "runs_v4_retest" : "runs_v4";
   const title = retest ? "独立复测" : "正式测评";
   const status = data.running ? (data.current ? data.current + " 运行中" : "本机批测运行中")
     : ready ? "答题记录齐备" : pending ? "需核对记录" : recorded ? "已有本机记录" : "未找到本批记录";
-  const summary = ready ? (retest ? "独立复测记录已齐备" : "等待统一评分")
+  const summary = ready ? (retest ? "含运行失败的记录" : "等待统一评分")
     : recorded || pending || data.running ? `${recorded} / ${data.total} 道已记录`
     : "此程序目录未找到本批记录。若由其他电脑运行，请到评审工作区查看回收进度。";
   const notes = data.rows.filter(row => ["运行失败","待核对","记录异常"].includes(row.status))
@@ -1200,30 +1266,39 @@ async function renderFormal() {
     <code>${esc(commands + suffix)}</code><button data-formal-copy="${esc(commands + suffix)}">复制命令</button></section>`;
   root.innerHTML = `<div class="surface formal-card">
     <div class="trial-header"><div><h2>${title} · 本机执行记录</h2>
-    <p class="muted">第 ${batch} 批 · ${esc(data.directory)} · ${esc(data.operator || "自研系统")} · ${data.enabled ? "本机执行" : "只读查阅"}</p></div>
+    <p class="muted">第 ${batch} 批 · ${esc(data.directory)} · ${retest ? "FinMetrics · 不计入正式成绩" : esc(data.operator || "自研系统")} · ${canRun ? "本机执行" : "只读查阅"}</p></div>
     <select id="formal-mode" aria-label="运行类型" ${data.running ? "disabled" : ""}>
       <option value="0" ${retest ? "" : "selected"}>正式测评</option>
-      <option value="1" ${retest ? "selected" : ""}>独立复测 · 不计分</option></select></div>
+      <option value="1" ${retest ? "selected" : ""}>独立复测 · 单独评分</option></select></div>
+    ${needsFrozenCopy ? `<div class="note row">
+      <span class="spacer">本目录缺少匹配的正式版本锁。正式测评请使用首批冻结工程。</span>
+      <button id="switch-retest">切换到独立复测</button></div>` : ""}
     <div class="formal-overview">
       <div><small>执行进度</small><strong>${esc(status)}</strong><p>${esc(summary)}</p></div>
-      <div><small>版本锁</small><strong>${esc(data.version)}</strong><p>${esc(data.model || "未配置模型")}</p></div>
+      <div><small>版本锁</small><strong>${esc(retest && ready && data.version === "版本已变化" ? "历史答卷 · 代码已更新" : data.version)}</strong><p>${esc(data.model || "未配置模型")}</p></div>
       <div><small>本批记录</small><strong>${counts.完成} 道完成 · ${counts.运行失败} 道失败</strong>
       <p>${counts.待执行} 道待执行 · ${pending} 道需核对</p></div></div>
     <div class="formal-progress"><progress value="${recorded}" max="${data.total}" aria-label="执行记录进度"></progress>
       <span>${recorded}/${data.total}</span><button id="formal-refresh">刷新进度</button></div>
+    ${results.length ? `<div class="note retest-summary">
+      <strong>${assessed.length === data.total ? `复测初评 ${points} / ${data.total} 分 · ${Math.round(points / data.total * 100)}%` : `已评 ${assessed.length} / ${data.total} 题 · 待评 ${data.total - assessed.length} 题`}</strong>
+      ${comparable ? `<span>原版 ${previous} / ${data.total} 分</span>` : ""}
+      <span>运行失败计 0 分</span></div>` : ""}
     <div class="toolbar">
-      ${ready ? '<button class="primary" id="formal-files">查看结果文件</button>' :
-      `<button id="formal-check" class="${data.enabled && data.verified && !data.running ? "primary" : ""}" ${data.running ? "disabled" : ""}>题包预检</button>
-      ${data.enabled ? `<button class="primary" id="formal-start" disabled>${data.running ? "正在运行 · "+recorded+"/"+data.total :
+      ${results.length ? '<button class="primary" id="retest-score">查看逐题评分</button><button id="retest-zip">下载原答与评分 ZIP</button><button id="retest-csv">下载评分表 CSV</button>' :
+      ready ? '<button class="primary" id="formal-files">查看结果文件</button>' :
+      `<button id="formal-check" class="${canRun && data.verified && !data.running ? "primary" : ""}" ${data.running ? "disabled" : ""}>题包预检</button>
+      ${canRun ? `<button class="primary" id="formal-start" disabled>${data.running ? "正在运行 · "+recorded+"/"+data.total :
         recorded ? "继续剩余题目" : "开始"+title}</button>` : '<button id="formal-files">查看执行记录</button>'}`}
-      ${data.enabled && !data.verified && !data.running && !ready ? '<button class="primary" id="formal-connect">连接 DeepSeek</button>' : ""}
-      <span id="formal-status" role="status" class="muted">${esc(data.message || (data.running ? "每 3 秒刷新，关闭网页后本机任务继续。" :
-        !data.enabled ? "本机查阅模式 · 预检不调用模型" : !data.verified ? "请先验证连接" : "预检不调用模型，正式运行需确认费用"))}</span></div>
+      ${canRun && !data.verified && !data.running && !ready ? '<button class="primary" id="formal-connect">连接 DeepSeek</button>' : ""}
+      <span id="formal-status" role="status" class="muted">${esc(results.length ? "文件保存到浏览器下载目录" : data.message || (data.running ? "每 3 秒刷新，关闭网页后本机任务继续。" :
+        !data.enabled ? "本机查阅模式 · 预检不调用模型" : needsFrozenCopy ? "正式测评需匹配版本锁" :
+        !data.verified ? "请先验证 DeepSeek 连接" : "预检不调用模型，联网执行前需确认费用"))}</span></div>
     ${notes.length ? `<p class="note warning">${esc(notes.join("、"))}</p>` : ""}
     <details id="formal-advanced" class="formal-commands" ${advanced ? "open" : ""}><summary>高级操作</summary>
       ${command("题包预检","检查题目、附件与字典，无模型费用。","")}
-      ${command("终端运行","在相应执行目录核对模型和题数，输入 RUN 确认费用。"," --live")}
-      ${command("重建记录表","从原答恢复 CSV，不调用模型。"," --export")}</details>
+      ${needsFrozenCopy || ready ? "" : command("终端运行","在相应执行目录核对模型和题数，输入 RUN 确认费用。"," --live")}
+      ${recorded ? command("重建记录表","从原答恢复 CSV，不调用模型。"," --export") : ""}</details>
     <details id="formal-results" class="formal-detail" ${expanded ? "open" : ""}>
       <summary>逐题进度及结果文件</summary><p class="muted">${folder}/${batch}/ · CSV ${data.csv_available ? "已生成" : "尚未生成"}<br>
       ${folder}/${batch}/SELF/ · 原答 JSON<br>${folder}/version.json · 版本锁</p>
@@ -1231,10 +1306,21 @@ async function renderFormal() {
     <div class="formal-foot muted">${retest ? "独立复测使用单独目录，成绩单独统计。" :
       `正式原答由${esc(data.coordinator || "统筹成员")}在评审工作区回收。第二批请使用首批冻结程序。`}</div></div>`;
   click("#formal-refresh", renderFormal);
-  $("#formal-mode").onchange = action(async event => {
-    formalRetest = event.target.value === "1";
+  if (results.length) {
+    click("#retest-score", () => showRetest(results, data.model));
+    click("#retest-zip", () => downloadRetest(batch, "zip"));
+    click("#retest-csv", () => downloadRetest(batch, "csv"));
+  }
+  const changeMode = async retest => {
+    formalRetest = retest;
+    const url = new URL(location.href);
+    if (retest) url.searchParams.set("mode", "retest");
+    else url.searchParams.delete("mode");
+    history.replaceState(null, "", url);
     await renderFormal();
-  });
+  };
+  $("#formal-mode").onchange = action(event => changeMode(event.target.value === "1"));
+  if ($("#switch-retest")) click("#switch-retest", () => changeMode(true));
   if (data.running) formalTimer = setTimeout(() => {
     if (courseTab === "formal" && !reviewerMode) renderFormal().catch(err => notice(err.message,"error"));
   }, 3000);
@@ -2120,8 +2206,9 @@ async function init() {
   supportedWorkspaces = config.workspaces || [
     config.review ? "review" : "research",
   ];
+  const params = new URL(location.href).searchParams;
   const requested =
-    new URL(location.href).searchParams.get("workspace") ||
+    params.get("workspace") ||
     sessionStorage.getItem("fin-workspace-mode");
   workspaceMode = supportedWorkspaces.includes(requested)
     ? requested
@@ -2130,6 +2217,10 @@ async function init() {
       : "research";
   reviewerMode = workspaceMode === "review";
   if (reviewerMode) courseTab = "review";
+  else if (params.get("mode") === "retest") {
+    courseTab = "formal";
+    formalRetest = true;
+  }
   updateWorkspaceLabel();
   click("#workspace-label", openWorkspaceSelector);
   click("#mobile-workspace-switch", openWorkspaceSelector);

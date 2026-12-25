@@ -9,7 +9,7 @@ def grouped_total(q):
 
 def explicit_exclusion(q):
     """Recognize a directly specified equality exclusion, without inventing filters."""
-    match=re.search(r'剔除\s*`?([A-Za-z_]\w*)`?\s*(?:等于|=)\s*[`\"\']?([A-Za-z0-9_.-]+)',q,flags=re.ASCII)
+    match=re.search(r'(?:剔除|排除|去掉|删除|删去)\s*`?([A-Za-z_]\w*)`?\s*(?:等于|=|为|＝)\s*[`\"\']?([A-Za-z0-9_.-]+)',q,flags=re.ASCII)
     return match.groups() if match else None
 
 
@@ -51,6 +51,15 @@ def adjacent_returns_request(q):
 def sample_scope(call):
     return tuple(tuple(sorted((name, str(value)) for name, value in call.get(kind, {}).items()))
                  for kind in ('where', 'exclude'))
+
+def linear_formula(q):
+    match = re.search(r'(\w+)\s*~\s*(\w+²?(?:\s*\+\s*\w+²?)*)\s*(?=[，。；,）)]|$)', q, re.ASCII)
+    if not match:
+        return None
+    y, rhs = match.groups()
+    terms = [t.strip() for t in rhs.split('+')]
+    return y, [t[:-1]+':'+t[:-1] if t.endswith('²') else t for t in terms]
+
 
 def validate(q, calls, catalog=None):
     checked=[]
@@ -141,20 +150,24 @@ def validate(q, calls, catalog=None):
         wage_models=[set(c.get('x',[])) for c in calls if c.get('op')=='ols' and c.get('y')=='log_wage']
         require(base|{'ability'} in wage_models,'长模型包含完整控制项')
         if '拐点' not in q:require(base in wage_models,'同时估计短模型')
-    if '原始 DID' in q:
+    if '原始 DID' in q and 'treat_city' in q and 'post' in q:
         ys=set(re.findall(r'g_[a-z0-9_]+',q))
         require(ys<={c.get('y') for c in calls if c.get('op')=='raw_did' and c.get('cols')==['treat_city','post']},'各因变量均计算四格双差')
     if '样本最小值' in q and 'z_raw' in q:
         require(any(c['op'] in ('describe','audit') and 'z_raw' in c.get('cols',[]) for c in calls),'核对样本范围')
     models=[c for c in calls if c.get('op')=='ols']
-    formula=re.search(r'(\w+)\s*~\s*(\w+²?(?:\s*\+\s*\w+²?)*)\s*(?=[，。；,）)]|$)',q,re.ASCII)
+    formula=linear_formula(q)
     if formula:
-        y,rhs=formula.groups()
-        terms={t.strip() for t in rhs.split('+')}
-        terms={t[:-1]+':'+t[:-1] if t.endswith('²') else t for t in terms}
+        y, terms = formula
+        terms = set(terms)
         def matching(xs):
             return [c for c in models if c.get('y')==y and set(c.get('x',[]))==xs
                     and not c.get('fe') and not c.get('cluster')]
+        removed = re.search(r'(?:再|随后|然后)?\s*(?:仅|只)?(?:删除|删去|去掉|移除|剔除)\s*([A-Za-z_]\w*)', q, re.ASCII)
+        if removed and removed[1] in terms and re.search(r'系数|点估计', q):
+            require(any(a.get('file') == b.get('file') and sample_scope(a) == sample_scope(b)
+                        for a in matching(terms) for b in matching(terms - {removed[1]})),
+                    '用同一文件和筛选条件比较完整模型及仅删除 '+removed[1]+' 的模型')
         extra=re.search(r'长模型另加\s*(\w+)',q,re.ASCII)
         if extra:
             long=matching(terms|{extra[1]})

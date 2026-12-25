@@ -3,6 +3,8 @@ import io
 import json
 import tempfile
 import unittest
+import threading
+from unittest.mock import patch
 from pathlib import Path
 
 from course_v4 import BANK
@@ -50,6 +52,62 @@ class TrialRecordTests(unittest.TestCase):
             self.assertEqual(formal_progress(1, root)['version'], '已冻结')
             (root/'agent.py').write_text('changed', encoding='utf8')
             self.assertEqual(formal_progress(1, root)['version'], '版本已变化')
+
+    def test_web_batch_confirmation_lock_and_resume(self):
+        import run_v4
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ('bank_v4.json', 'dictionary.json', 'requirements.txt'):
+                (root/name).write_bytes((run_v4.ROOT/name).read_bytes())
+            worker = run_v4.WebBatch(enabled=True)
+            config = ('https://api.deepseek.com', 'deepseek-flash', 'test')
+            entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+            task = BANK['Q2']
+            def simulate(*args, **kwargs):
+                entered.set()
+                release.wait(5)
+                return dict(status='运行失败', model=config[1], question=task['question'], seconds=1, reply='模拟失败')
+            def run_worker(*args):
+                try:
+                    original(*args)
+                finally:
+                    finished.set()
+            original = worker.worker
+            with patch.object(run_v4,'ROOT',root), patch.object(run_v4,'resolve'), \
+                 patch.object(run_v4,'config',return_value=config), patch.object(run_v4,'digest',return_value='mock'), \
+                 patch.object(run_v4,'run',side_effect=simulate) as model, patch.object(worker,'worker',run_worker):
+                self.assertFalse(run_v4.WebBatch().check(1,True,True)['ready'])
+                self.assertFalse(worker.check(1,False,True)['ready'])
+                self.assertFalse(worker.check(1,True,False)['ready'])
+                plan = worker.check(1,True,True)
+                body = {key:plan[key] for key in ('phase','retest','model','count','token')}
+                with self.assertRaises(ValueError):
+                    worker.start(dict(body,confirmed=False),True)
+                model.assert_not_called()
+                with self.assertRaises(ValueError):
+                    worker.start(dict(body,confirmed=True,count=49),True)
+                model.assert_not_called()
+                body.update(token=worker.check(1,True,True)['token'],confirmed=True)
+                try:
+                    worker.start(body,True)
+                    self.assertTrue(entered.wait(5))
+                    self.assertEqual(worker.progress(1,True)['current'],'Q2')
+                    with self.assertRaises(ValueError):
+                        worker.start(body,True)
+                    with self.assertRaises(ValueError):
+                        with run_v4.execution_lock():
+                            pass
+                finally:
+                    release.set()
+                    self.assertTrue(finished.wait(5))
+                model.assert_called_once()
+                self.assertEqual(worker.progress(1,True)['counts']['运行失败'],1)
+                self.assertEqual(worker.check(1,True,True)['count'],49)
+                self.assertFalse((root/'runs_v4').exists())
+                folder = root/'runs_v4_retest/1/SELF'
+                (folder/'Q11.pending').write_text('Q11')
+                self.assertFalse(worker.check(1,True,True)['ready'])
+                model.assert_called_once()
 
     def test_repeat_runs_selection_and_formal_isolation(self):
         with tempfile.TemporaryDirectory() as temp:

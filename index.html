@@ -9,6 +9,7 @@
     <script defer src="/static/katex.min.js"></script>
     <script defer src="/static/contrib/auto-render.min.js"></script>
     <script defer src="/static/workspace.js"></script>
+    <script defer src="/static/rules.js"></script>
   </head>
   <body>
     <header class="topbar">
@@ -93,7 +94,7 @@
               ></textarea>
               <div class="chips" id="selected-data"></div>
               <div class="composer-tools">
-                <button type="button" id="add-data">＋ 数据</button
+                <button type="button" id="add-data" class="text-button">＋ 添加数据</button
                 ><select id="model" aria-label="分析模式">
                   <option value="offline">离线试算</option></select
                 ><span id="model-hint" class="muted"
@@ -221,7 +222,7 @@
     <dialog id="dialog">
       <div class="dialog-head">
         <h2 id="dialog-title"></h2>
-        <button id="dialog-close" class="icon">×</button>
+        <button id="dialog-close" aria-label="关闭" class="icon">×</button>
       </div>
       <div id="dialog-body"></div>
     </dialog>

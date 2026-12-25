@@ -1,4 +1,5 @@
 """Controlled numerical tools. No eval, shell, or formula interpreter."""
+import hashlib
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -20,10 +21,10 @@ def tables(folder="", allowed=None):
     return {x.name:x for x in p.glob("*.csv") if x.is_file() and x.resolve().parent==p
             and (allowed is None or x.name in allowed)}
 
-def load(path):
+def load(path, text_columns=()):
     if path.stat().st_size > 15_000_000:
         raise ValueError("CSV 超过 15 MB")
-    return pd.read_csv(path,encoding="utf-8-sig",dtype={"Indexcd":str})
+    return pd.read_csv(path,encoding="utf-8-sig",dtype={name: str for name in ("Indexcd", *text_columns)})
 
 def fit(frame, spec):
     op=spec['op']
@@ -79,6 +80,7 @@ def fit(frame, spec):
     inv=pinv@pinv.T
     hat=(pinv.T*z).sum(axis=1)
     out={"n":n,"excluded":len(frame)-n,"FE":fe,"R2":1-rss/np.sum((v-v.mean())**2),"estimates":{}}
+    out["sample_id"] = hashlib.sha256(df.index.to_numpy(dtype="<i8").tobytes()).hexdigest()
     for method in (["cluster"] if group else spec.get("se",["classic"])):
         if method=="classic":cov=inv*rss/(n-k)
         elif method in ("HC0","HC1","HC2","HC3"):

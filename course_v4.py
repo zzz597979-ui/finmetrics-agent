@@ -46,13 +46,15 @@ EXTRA = """
 schema 返回字段用于检查缺列。audit 用 keys 数组检查联合键，cols 指定统计列，by 数组分组，
 可选 extreme 为数值列名返回极值记录，双表左连接审计加 right 文件名及 dedup 布尔值（先对右表整行去重）。
 分组求和、分组均值、各组和全表合计请用 audit，by 填分组字段、cols 填数值字段。audit 同时返回 groups 与 summary，total 表示数值列合计；describe 仅返回各列的整体描述统计，不能完成分组。示例：{"file":"example.csv","op":"audit","by":["date"],"cols":["revenue"]}。
-series 用 cols=[时间列,收盘列,日收益列]、by=[代码列] 计算首尾点数、区间收益、波动、日收益相关等。若询问切片内相邻收盘收益条数与原表日收益非缺失条数，使用 series，adjacent_returns 为切片内相邻收盘收益条数，returns 为原表日收益非缺失条数。
+series 用 cols=[时间列,收盘列,可选日收益列]、by=[代码列] 计算首尾点数、区间收益、波动、日收益相关等。若询问切片内相邻收盘收益条数与原表日收益非缺失条数，使用 series，adjacent_returns 为切片内相邻收盘收益条数，returns 为原表日收益非缺失条数。
+按日期定位首尾收盘时用 series，从同一行取日期和价格，禁止用统计众数或极值替代。
 describe 可用于取范围。多问必须覆盖全部输出，涉及两个回归时应分别拟合。
 """
 
 
 def execute(paths, call):
-    frame = load(paths[call["file"]])
+    path = paths[call["file"]]
+    frame = load(path, call["by"]) if call["op"] == "series" else load(path)
     for kind in ("where", "exclude"):
         for col, val in call.get(kind, {}).items():
             mask = frame[col].astype(str).eq(str(val))
@@ -68,23 +70,54 @@ def execute(paths, call):
     by = call.get("by", [])
     keys = call.get("keys", [])
     if op == "series":
-        dt, price, ret = cols
+        if len(cols) not in (2, 3) or len(by) != 1 or len(set(by + cols)) != len(cols) + 1:
+            raise ValueError("需要代码、日期、收盘及可选日收益列")
         group, = by
-        if frame.duplicated([group, dt]).any() or frame[group].nunique() > 12:
-            raise ValueError("时间键重复或组数超限")
+        dt, price = cols[:2]
+        frame = frame.copy()
+        frame[group] = frame[group].astype("string").str.strip()
+        dates = pd.to_datetime(frame[dt].astype("string"), errors="coerce", format="mixed")
+        invalid = frame[group].isna() | frame[group].eq("") | dates.isna()
+        if invalid.any():
+            row = frame.loc[invalid].iloc[0]
+            raise ValueError(f"代码 {row[group]} 日期 {row[dt]} 缺失或无效，无法确定时间窗口")
+        frame[dt] = dates
+        repeated = frame.duplicated([group, dt])
+        if repeated.any():
+            row = frame.loc[repeated].iloc[0]
+            raise ValueError(f"重复时间键 {row[group]} {row[dt]}，无法确定唯一收盘")
+        if frame[group].nunique() > 12:
+            raise ValueError("组数超限")
         out = {}
         for code, part in frame.sort_values(dt).groupby(group):
-            p, v = part[price], part[ret].dropna()
-            if len(v) < 2 or (p <= 0).any() or p.isna().any():
-                raise ValueError("价格或回报样本不足")
-            ratio = p.iloc[-1] / p.iloc[0]
-            out[str(code)] = dict(start=part[dt].iloc[0], end=part[dt].iloc[-1],
-                first=float(p.iloc[0]), last=float(p.iloc[-1]), n=len(p), adjacent_returns=len(p)-1, returns=len(v),
-                simple=float(ratio-1), log=float(np.log(ratio)), compound=float((1+v).prod()-1),
-                mean=float(v.mean()), std=float(v.std()), annual=float(v.std()*np.sqrt(252)),
-                se=float(v.sem()), minimum=float(v.min()), worst=part.loc[v.idxmin(), dt])
-        wide = frame.pivot(index=dt, columns=group, values=ret).dropna()
-        return dict(groups=out, common=len(wide), corr=wide.corr().to_dict())
+            prices = pd.to_numeric(part[price], errors="coerce")
+            first, last = prices.iloc[0], prices.iloc[-1]
+            start, end = str(part[dt].iloc[0])[:10], str(part[dt].iloc[-1])[:10]
+            for date, value in ((start, first), (end, last)):
+                if not np.isfinite(value):
+                    raise ValueError(f"{code} {date} 端点缺价，无法计算区间收益")
+            if first == 0:
+                raise ValueError(f"{code} {start} 首价为零，无法计算区间收益")
+            ratio = last / first
+            stats = dict(start=start, end=end, first=float(first), last=float(last), n=len(part),
+                         first_key={group: code, dt: start}, last_key={group: code, dt: end},
+                         adjacent_returns=len(part)-1, simple=float(ratio-1),
+                         log=float(np.log(ratio)) if min(first, last) > 0 else None)
+            out[code] = stats
+            if len(cols) == 3:
+                values = part[cols[2]].dropna()
+                stats["returns"] = len(values)
+                if len(values) >= 2:
+                    stats.update(compound=float((1+values).prod()-1), mean=float(values.mean()),
+                                 std=float(values.std()), annual=float(values.std()*np.sqrt(252)),
+                                 se=float(values.sem()), minimum=float(values.min()),
+                                 worst=str(part.loc[values.idxmin(), dt])[:10])
+        result = dict(groups=out, fields=dict(group=group, date=dt, price=price))
+        if len(cols) == 3:
+            wide = frame.pivot(index=dt, columns=group, values=cols[2]).dropna()
+            corr = wide.corr()
+            result.update(common=len(wide), corr=corr.astype(object).where(corr.notna(), None).to_dict())
+        return result
     result = {"n": len(frame), "missing": frame.isna().sum().to_dict()}
     if keys:
         def inspect(df):

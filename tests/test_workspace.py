@@ -67,8 +67,18 @@ class ReviewTests(unittest.TestCase):
                 self.assertFalse(call('models','research')['review'])
                 self.assertTrue(call('models','review')['review'])
                 self.assertFalse(call('providers/deepseek','review')['enabled'])
+                for path in ('formal/preflight', 'formal/start'):
+                    with self.assertRaises(HTTPError) as denied:
+                        call(path, 'review', {'phase':1, 'retest':True})
+                    self.assertEqual(denied.exception.code, 403)
                 with self.assertRaises(HTTPError):call('v4/progress?phase=1','research')
                 self.assertEqual(call('v4/progress?phase=1','review')['recorded'],0)
+                for params, code in [('phase=1&qid=&slot=1','missing_qid'), ('phase=2&qid=Q2&slot=0','wrong_phase'),
+                                     ('phase=1&qid=Q2&slot=3','invalid_slot')]:
+                    with self.assertRaises(HTTPError) as err:
+                        call('v4/review/next?'+params,'review')
+                    self.assertEqual(err.exception.code, 400)
+                    self.assertEqual(json.load(err.exception)['code'], code)
                 path = 'conversations/'+research['id']
                 with self.assertRaises(HTTPError):call(path,'research',method='DELETE')
                 call(path,'research',{'archived':True})
@@ -194,9 +204,124 @@ class ReviewTests(unittest.TestCase):
             export = store.export(1, formal=True)['files']
             self.assertEqual(len(export), 6)
             self.assertIn('Q75', export['课程逐题报告.md'])
-            store.save_rule('Q75', '更新后的模拟参考', criteria, '模拟评审', 1)
-            self.assertEqual(store.progress(1)['graded'], 147)
+            self.assertIsNone(store.next_review(1))
+            item = store.view_review(1, 'Q2', 0)
+            self.assertIsNone(item['previous'])
+            self.assertEqual(item['anonymous'], '甲')
+            self.assertEqual(item['next']['slot'], 1)
+            self.assertNotIn('reviewer', item['detail'])
+            self.assertNotIn('reviewer', item['rule'])
+            self.assertEqual(item['state'], '定稿')
+            change = dict(body, revision=item['revision'], state='待复核', reason='模拟复核')
+            with self.assertRaisesRegex(ValueError, '新理由'):
+                store.save_review(item['id'], change)
+            store.save_review(item['id'], dict(change, reopen=True, review_reason='新的模拟原因'))
+            with self.assertRaisesRegex(ValueError, '重新定位'):
+                store.view_review(1,'Q2',0,item['current']['cursor'])
+            self.assertEqual(store.progress(1)['pending_dispute'], 1)
+            self.assertIsNone(store.next_review(1))
+            self.assertEqual(store.next_review(1, dispute=True)['id'], item['id'])
             self.assertFalse(store.progress(1)['reveal'])
+            store.save_review(item['id'], dict(change, state='定稿', revision=item['revision']+1))
+            store.members_path.write_text(json.dumps({'C':'模拟确认人'}),'utf8')
+            view = store.rule_view(1)
+            self.assertEqual(view['confirmer'], '模拟确认人')
+            self.assertNotIn('reviewer', view['rules']['Q2'])
+            self.assertEqual(store.rules(1)['Q2']['reviewer'], '模拟评审')
+            self.assertEqual(store.rule_view(1,anonymous=True)['confirmer'], '')
+            request = dict(phase=1, qid='Q75', reference='更新后的模拟参考', criteria=criteria,
+                           reviewer='模拟确认人', version=1, confirmed=True, impact={'graded':3,'total':150})
+            with self.assertRaises(ValueError):
+                store.confirm_rule(dict(request, reviewer='其他人'))
+            with self.assertRaises(ValueError):
+                store.confirm_rule(dict(request, impact={'graded':2,'total':149}))
+            with self.assertRaises(ValueError):
+                store.confirm_rule(dict(request, reference='模拟参考', criteria=view['rules']['Q75']['criteria']))
+            store.confirm_rule(request)
+            with self.assertRaisesRegex(ValueError, '规则已更新'):
+                store.confirm_rule(request)
+            self.assertEqual(store.progress(1)['graded'], 147)
+            self.assertEqual(store.progress(1)['outdated'], 3)
+            self.assertTrue(store.view_review(1, 'Q75', 1)['outdated'])
+            hidden = store.comparison(1)
+            self.assertEqual(hidden['answers'], {})
+            self.assertIsNone(hidden['divergence'])
+            self.assertTrue(all(s['correct'] is None for s in hidden['systems']))
+            self.assertNotIn('files', store.export(1))
+            with self.assertRaises(ValueError):
+                store.export(1, formal=True)
+            self.assertFalse(store.progress(1)['reveal'])
+
+    def test_anonymous_review_preserves_redacted_evidence_and_rejects_stale_positions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ReviewStore(tmp)
+            store.members_path.write_text(json.dumps({'A':'测试成员'}), 'utf8')
+            for system in ('SELF', 'BASE1'):
+                store.confirm(store.preview(1, handover(system))['token'])
+            files = handover('BASE2')
+            files['BASE2/Q2.txt'] = '测试成员 · BASE2/Q2.txt · 模拟答卷'
+            incomplete = dict(files)
+            del incomplete['BASE2/Q2.txt']
+            rows = list(csv.DictReader(incomplete['D_BASE2.csv'].splitlines()))
+            for row in rows:
+                if row['qid'] == 'Q2':
+                    row.update(status='待测', answer_path='', run_id='')
+            stream = io.StringIO()
+            writer = csv.DictWriter(stream, fieldnames=FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+            incomplete['D_BASE2.csv'] = stream.getvalue()
+            progress = store.confirm(store.preview(1, incomplete)['token'])
+            self.assertEqual((progress['recorded'], progress['missing'], progress['pending_grade']), (149, 1, 149))
+            with self.assertRaisesRegex(ValueError, '收齐'):
+                store.view_review(1, 'Q2', 0)
+            store.confirm(store.preview(1, files)['token'])
+            progress = store.progress(1, anonymous=True)
+            self.assertEqual(progress['pending_grade'], 150)
+            self.assertEqual(progress['systems'], [])
+            self.assertNotIn('cells', progress['matrix'][0])
+            criteria = dict.fromkeys(ITEMS, '')
+            criteria['结果'] = '模拟判断'
+            store.save_rule('Q2', '模拟参考', criteria, '确认人', 0)
+            views = [store.view_review(1, 'Q2', slot) for slot in range(3)]
+            self.assertEqual([v['anonymous'] for v in views], list('甲乙丙'))
+            item = next(v for v in views if v['identity_warning'])
+            self.assertNotIn('测试成员', item['answer'])
+            self.assertNotIn('BASE2', item['answer'])
+            evidence = files['BASE2/Q2.txt']
+            checks = {k:'通过' if v else '不适用' for k,v in criteria.items()}
+            body = dict(rule=1, revision=0, state='定稿', checks=checks, reviewer='评审甲',
+                        reason='', evidence=evidence, cursor=item['current']['cursor'])
+            store.save_review(item['id'], body)
+            view = store.view_review(1, 'Q2', item['current']['slot'])
+            self.assertNotIn('测试成员', view['detail']['evidence'])
+            body.update(revision=1, cursor=view['current']['cursor'], evidence=view['detail']['evidence'],
+                        reviewer='评审乙', reopen=True, review_reason='新增复核依据')
+            store.save_review(view['id'], body)
+            with store.db() as db:
+                detail = db.execute('SELECT detail FROM grades WHERE id=? ORDER BY revision DESC',
+                                    (item['id'],)).fetchone()['detail']
+            self.assertEqual(json.loads(detail)['evidence'], evidence)
+            other = next(v for v in views if v['id'] != item['id'])
+            files['BASE2/Q2.txt'] = '其他模拟答卷'
+            preview = store.preview(1, files)
+            store.confirm(preview['token'], {'BASE2/Q2': {'choice':'replace', 'reason':'模拟替换'}})
+            with self.assertRaisesRegex(ValueError, '重新定位'):
+                store.view_review(1, 'Q2', other['current']['slot'], other['current']['cursor'])
+            with self.assertRaisesRegex(ValueError, '重新打开'):
+                store.save_review(other['id'], dict(body, revision=0, cursor=other['current']['cursor']))
+
+    def test_retest_cannot_be_imported(self):
+        files = handover('SELF')
+        entry = json.loads(files['SELF/Q2.json'])
+        entry['experiment'] = 'agent-reliability'
+        files['SELF/Q2.json'] = json.dumps(entry)
+        _, errors, _ = inspect_returns(1, files)
+        self.assertIn('独立复测', errors[0])
+        files = handover('SELF')
+        files['A_SELF.csv'] = files['A_SELF.csv'].replace('V4-P1-', 'V4-RETEST-P1-')
+        _, errors, _ = inspect_returns(1, files)
+        self.assertIn('独立复测', errors[0])
 
     def test_wrong_phase_and_whitespace(self):
         rows, errors, _ = inspect_returns(2, handover('BASE1'))

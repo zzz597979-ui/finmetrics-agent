@@ -43,6 +43,31 @@ def serialized(method):
     return invoke
 
 
+class ReviewError(ValueError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def review_selection(phase, qid, slot, dispute):
+    if type(phase) is not int or phase not in (1, 2):
+        raise ReviewError('invalid_phase', '请选择有效批次')
+    if type(dispute) is not bool:
+        raise ReviewError('invalid_queue', '请选择有效评审队列')
+    if slot is not None and (type(slot) is not int or slot not in (0, 1, 2)):
+        raise ReviewError('invalid_slot', '请选择同题匿名答卷甲、乙或丙')
+    if qid is None:
+        if slot is not None:
+            raise ReviewError('missing_qid', f'请先选题号，再查看{"甲乙丙"[slot]}卷')
+        return
+    if not isinstance(qid, str) or not re.fullmatch(r'Q[1-9]\d*', qid):
+        raise ReviewError('invalid_qid', '题号格式错误')
+    if qid not in BANK or BANK[qid]['phase'] != phase:
+        raise ReviewError('wrong_phase', '该题不在当前批次')
+    if slot is not None and dispute:
+        raise ReviewError('invalid_queue', '指定查阅请使用匿名答卷浏览')
+
+
 def inspect_returns(phase, files, include_pending=False):
     """Validate each supplied handover independently, retaining row diagnostics."""
     tasks = {t['qid']: t for t in phase_tasks(phase)}
@@ -72,6 +97,8 @@ def inspect_returns(phase, files, include_pending=False):
                 if (row['system'], row['owner'], row['version'], row['phase'], row['files']) != (
                         system, owner, 'V4', str(phase), '+'.join(task['files'])):
                     raise ValueError('分工、版本、附件或原答路径不符')
+                if row['run_id'].upper().startswith('V4-RETEST-') or '复测' in row['tool_version']:
+                    raise ValueError('独立复测记录不能导入正式评审')
                 status = row['status']
                 if status not in STATUSES or row['score'] not in ('', '0', '1'):
                     raise ValueError('状态或分数非法')
@@ -90,6 +117,8 @@ def inspect_returns(phase, files, include_pending=False):
                     raise ValueError(f'缺少或为空：{expected}')
                 if system == 'SELF':
                     obj = json.loads(raw.lstrip('\ufeff'))
+                    if isinstance(obj, dict) and obj.get('experiment'):
+                        raise ValueError('独立复测记录不能导入正式评审')
                     if not isinstance(obj, dict) or any(obj.get(k) != v for k, v in {
                         'qid': qid, 'phase': phase, 'question': task['question'], 'system': system,
                         'owner': owner, 'version': 'V4', 'model': row['model'], 'status': status}.items()):
@@ -113,8 +142,9 @@ def inspect_returns(phase, files, include_pending=False):
 
 
 class ReviewStore:
-    def __init__(self, root):
+    def __init__(self, root, members_path=None):
         self.root = Path(root)
+        self.members_path = Path(members_path) if members_path else self.root / 'local_members.json'
         self.root.mkdir(parents=True, exist_ok=True)
         self.previews = {}
         self.operation_lock = threading.RLock()
@@ -203,7 +233,8 @@ class ReviewStore:
 
     def _rows(self, db, phase):
         return db.execute('''SELECT r.*,g.revision,g.rule,g.state,g.score,g.detail,
-            (SELECT MAX(version) FROM rules WHERE qid=r.qid) AS current_rule
+            (SELECT MAX(version) FROM rules WHERE qid=r.qid) AS current_rule,
+            (SELECT MAX(rowid) FROM changes WHERE phase=r.phase AND qid=r.qid) AS replacement
             FROM returns r LEFT JOIN grades g ON g.id=r.id AND g.revision=(SELECT MAX(revision) FROM grades WHERE id=r.id)
             WHERE r.phase=? AND r.active=1 ORDER BY r.id''', (phase,)).fetchall()
 
@@ -211,8 +242,25 @@ class ReviewStore:
     def _final(row):
         return row['state'] == '定稿' and row['rule'] == row['current_rule']
 
+    @classmethod
+    def _queue(cls, row):
+        if cls._final(row):
+            return 'final'
+        if row['state'] == '待复核' and row['rule'] == row['current_rule']:
+            return 'dispute'
+        return 'grade'
+
+    def members(self):
+        try:
+            names = json.loads(self.members_path.read_text('utf-8-sig'))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(names, dict):
+            return {}
+        return {k: v.strip() for k, v in names.items() if k in ('A', 'B', 'C', 'D') and isinstance(v, str) and v.strip()}
+
     @serialized
-    def progress(self, phase):
+    def progress(self, phase, anonymous=False):
         tasks = phase_tasks(phase)
         with self.db() as db:
             rows = self._rows(db, phase)
@@ -236,9 +284,17 @@ class ReviewStore:
             graded = sum(self._final(lookup[t['qid'], s]) for s in OWNERS if (t['qid'], s) in lookup)
             matrix.append(dict(qid=t['qid'], skill=t['skill'], module=t['module'], attached=bool(t['files']),
                                cells=cells, graded=graded))
-        return dict(phase=phase, systems=systems, matrix=matrix, reveal=reveal,
+        queues = [self._queue(r) for r in rows]
+        divergence = sum(len({c['score'] for c in item['cells'].values()}) > 1 for item in matrix) if reveal else None
+        if anonymous:
+            systems = []
+            matrix = [dict(qid=item['qid'], skill=item['skill'], graded=item['graded']) for item in matrix]
+        return dict(phase=phase, systems=systems, matrix=matrix, reveal=reveal, divergence=divergence,
+                    missing=150-len(rows), pending_grade=queues.count('grade'),
+                    pending_dispute=queues.count('dispute'),
+                    outdated=sum(r['rule'] is not None and r['rule'] != r['current_rule'] for r in rows),
                     recorded=len(rows), graded=sum(self._final(r) for r in rows),
-                    disputes=sum(r['state'] == '待复核' and r['rule'] == r['current_rule'] for r in rows),
+                    disputes=queues.count('dispute'),
                     common=sum(x['graded'] == 3 for x in matrix))
 
     @serialized
@@ -256,7 +312,21 @@ class ReviewStore:
                 for r in rows if BANK[r['qid']]['phase'] == phase}
 
     @serialized
-    def save_drafts(self, drafts):
+    def rule_view(self, phase, anonymous=False):
+        rules = self.rules(phase)
+        progress = self.progress(phase, anonymous=True)
+        for rule in rules.values():
+            rule.pop('reviewer', None)
+        return dict(rules=rules, drafts=self.drafts(phase), progress=progress,
+                    confirmer='' if anonymous else self.members().get('C', ''))
+
+    @serialized
+    def save_drafts(self, drafts, phase=None):
+        if phase is not None:
+            phase_tasks(phase)
+            if not isinstance(drafts, dict) or any(qid not in BANK or BANK[qid]['phase'] != phase for qid in drafts):
+                raise ValueError('参考稿包含其他批次或未知题号')
+        imported = 0
         with self.db() as db:
             for qid, draft in drafts.items():
                 if qid not in BANK or not isinstance(draft.get('reference'), str) or not draft['reference'].strip():
@@ -265,72 +335,151 @@ class ReviewStore:
                 if not set(criteria) <= set(ITEMS) or not all(isinstance(v,str) for v in criteria.values()):
                     raise ValueError('参考判据草案格式错误')
                 # A fresh source draft never overwrites an already curated draft or confirmed version.
-                db.execute('INSERT OR IGNORE INTO rule_drafts VALUES (?,?,?,?)',
-                           (qid, draft['reference'], encode(criteria), now()))
-        return dict(imported=len(drafts))
+                if db.execute('SELECT 1 FROM rules WHERE qid=?', (qid,)).fetchone():
+                    continue
+                imported += db.execute('INSERT OR IGNORE INTO rule_drafts VALUES (?,?,?,?)',
+                                       (qid, draft['reference'], encode(criteria), now())).rowcount
+        return dict(imported=imported, skipped=len(drafts)-imported)
 
     @serialized
-    def save_rule(self, qid, reference, criteria, reviewer, version):
+    def save_rule(self, qid, reference, criteria, reviewer, version, *, impact=None):
+        if not isinstance(reference, str) or not isinstance(reviewer, str) or not isinstance(criteria, dict):
+            raise ValueError('判据格式错误')
+        if type(version) is not int or version < 0:
+            raise ValueError('版本格式错误')
+        reference = reference.strip()
+        reviewer = reviewer.strip()
         if qid not in BANK or not reference.strip() or not reviewer.strip():
             raise ValueError('需要题号、已核对的参考依据和确认人')
         if set(criteria) != set(ITEMS) or not all(isinstance(v, str) for v in criteria.values()) or not any(v.strip() for v in criteria.values()):
             raise ValueError('逐项设置五项判据，空项表示事先确认不适用')
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            current = db.execute('SELECT COALESCE(MAX(version),0) FROM rules WHERE qid=?', (qid,)).fetchone()[0]
+            latest = db.execute('SELECT * FROM rules WHERE qid=? ORDER BY version DESC LIMIT 1', (qid,)).fetchone()
+            current = latest['version'] if latest else 0
             if current != version:
-                raise ValueError('规则版本已变化，请刷新')
+                raise ReviewError('stale_rule', '规则已更新，请对照最新版本')
+            if latest and latest['reference'] == reference and json.loads(latest['criteria']) == criteria:
+                raise ValueError('判据内容没有变化，无需创建新版本')
+            if impact is not None:
+                rows = self._rows(db, BANK[qid]['phase'])
+                graded = sum(self._final(row) for row in rows if row['qid'] == qid)
+                total = sum(self._final(row) for row in rows)
+                if impact != dict(graded=graded, total=total):
+                    raise ReviewError('stale_rule', '定稿数量已变化，请重新核对影响范围')
             db.execute('INSERT INTO rules VALUES (?,?,?,?,?,?)', (qid, current+1, reference, encode(criteria), reviewer, now()))
         return self.rules(BANK[qid]['phase'])[qid]
 
     @serialized
+    def confirm_rule(self, body):
+        confirmer = self.members().get('C')
+        if not confirmer:
+            raise ValueError('确认人配置未就绪，请检查组内成员设置')
+        if body.get('reviewer') != confirmer:
+            raise ReviewError('stale_rule', '确认人已变化，请重新核对')
+        if body.get('confirmed') is not True or not isinstance(body.get('impact'), dict):
+            raise ValueError('请先预览并确认判据及影响范围')
+        qid = body['qid']
+        if qid not in BANK or body.get('phase') != BANK[qid]['phase']:
+            raise ValueError('该题不在当前批次')
+        return self.save_rule(qid, body['reference'], body['criteria'], confirmer, body['version'],
+                              impact=body['impact'])
+
+    @serialized
     def next_review(self, phase, qid=None, dispute=False, slot=None):
+        review_selection(phase, qid, slot, dispute)
+        rows = self._ordered_reviews(phase)
+        if slot is not None:
+            return self._view(rows, qid, slot)
+        queue = 'dispute' if dispute else 'grade'
+        for index, row in enumerate(rows):
+            if (not qid or row['qid'] == qid) and self._queue(row) == queue:
+                return self._anonymous(rows, index)
+        return None
+
+    def _ordered_reviews(self, phase):
         with self.db() as db:
             rows = self._rows(db, phase)
-            if len(rows) != 150:
-                raise ValueError('须先收齐 150 份有效原答或故障证据')
-            if slot is not None:
-                if qid not in BANK or slot not in (0,1,2):
-                    raise ValueError('请选择同题匿名答卷甲、乙或丙')
-                candidates = sorted((r for r in rows if r['qid'] == qid), key=lambda r:r['id'])[slot:slot+1]
-            else:
-                candidates = [r for r in rows if (not qid or r['qid'] == qid) and
-                              ((r['state'] == '待复核' and r['rule'] == r['current_rule']) if dispute else
-                               not self._final(r) and (r['state'] != '待复核' or r['rule'] != r['current_rule']))]
-            if not candidates:
-                return None
-            candidates.sort(key=lambda r: (int(r['qid'][1:]), r['id']))
-            r = candidates[0]
-            peers = sorted(x['id'] for x in rows if x['qid'] == r['qid'])
-            rule = self.rules(phase).get(r['qid'])
-            row = json.loads(r['row'])
-            raw = json.loads(r['raw'])['reply'] if r['system'] == 'SELF' else r['raw']
-            # Only the answer body is passed to the review UI. Flag self-identification for manual attention.
-            identity = bool(re.search(r'FinMetrics|WorkBuddy|TRAE|DeepSeek|BASE[12]|SELF', raw, re.I))
-            raw = re.sub(r'(?i)FinMetrics|WorkBuddy|TRAE|DeepSeek|BASE[12]|SELF', '[匿名]', raw)
-            raw = re.sub(r'(?i)(?:[A-Z]:[\\/]|/Users/|/home/)[^\s<>"\']+', '[本地路径]', raw)
-            detail = json.loads(r['detail']) if r['detail'] and r['rule'] == r['current_rule'] else {}
-            return dict(id=r['id'], task=BANK[r['qid']], anonymous='甲乙丙'[peers.index(r['id'])], answer=raw,
-                        identity_warning=identity, run_status=row['status'], rule=rule, revision=r['revision'] or 0,
-                        state=r['state'] if detail else '未判', detail=detail)
+        if len(rows) != 150:
+            raise ReviewError('incomplete', '须先收齐 150 份有效原答或故障证据')
+        return sorted(rows, key=lambda r: (int(r['qid'][1:]), r['id']))
+
+    @serialized
+    def view_review(self, phase, qid, slot, cursor=None):
+        review_selection(phase, qid, slot, False)
+        if slot is None:
+            raise ReviewError('missing_slot', '请指定甲、乙或丙卷')
+        return self._view(self._ordered_reviews(phase), qid, slot, cursor)
+
+    def _view(self, rows, qid, slot, cursor=None):
+        index = next(i for i, row in enumerate(rows) if row['qid'] == qid) + slot
+        if cursor is not None and cursor != self._cursor(rows[index]):
+            raise ReviewError('stale_cursor', '原答或评审版本已变更，请重新定位')
+        return self._anonymous(rows, index)
+
+    @staticmethod
+    def _cursor(row):
+        return f"{row['id']}.{row['revision'] or 0}.{row['current_rule'] or 0}.{row['replacement'] or 0}"
+
+    def _redact(self, text):
+        names = '|'.join(re.escape(v) for v in self.members().values())
+        pattern = r'FinMetrics|WorkBuddy|TRAE|DeepSeek|BASE[12]|SELF|V4-(?:RETEST-)?P\d+-\S+'
+        pattern += r'|(?:A_SELF|B_BASE1|D_BASE2)\.csv|(?:SELF|BASE[12])[/\\]Q\d+\.(?:json|txt)'
+        pattern += r'|(?:负责人|答题人|测试人|成员|署名|系统)\s*[：:·]?\s*[ABCD]\b'
+        if names:
+            pattern += '|' + names
+        text = re.sub(r'(?i)(?:[A-Z]:[\\/]|/Users/|/home/)[^\s<>"\']+', '[本地路径]', text)
+        return re.sub(pattern, '[匿名]', text, flags=re.I)
+
+    def _anonymous(self, rows, index):
+        row = rows[index]
+        task = BANK[row['qid']]
+        rule = self.rules(row['phase']).get(row['qid'])
+        if rule:
+            rule.pop('reviewer', None)
+        raw = json.loads(row['raw'])['reply'] if row['system'] == 'SELF' else row['raw']
+        answer = self._redact(raw)
+        detail = json.loads(row['detail']) if row['detail'] and row['rule'] == row['current_rule'] else {}
+        detail.pop('reviewer', None)
+        for field in ('evidence', 'reason', 'review_reason'):
+            if field in detail:
+                detail[field] = self._redact(detail[field])
+
+        def position(i):
+            if 0 <= i < len(rows):
+                return dict(qid=rows[i]['qid'], slot=i % 3, cursor=self._cursor(rows[i]))
+            return None
+
+        return dict(id=row['id'], task={k: task[k] for k in ('qid', 'question')},
+                    anonymous='甲乙丙'[index % 3], answer=answer, identity_warning=raw != answer,
+                    outdated=row['rule'] is not None and row['rule'] != row['current_rule'],
+                    run_status=json.loads(row['row'])['status'], rule=rule, revision=row['revision'] or 0,
+                    state=row['state'] if detail else '未判', detail=detail, position=index+1,
+                    total=len(rows), current=position(index), previous=position(index-1), next=position(index+1))
 
     @serialized
     def save_review(self, ident, body):
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT * FROM returns WHERE id=? AND active=1', (ident,)).fetchone()
-            if not row or len(self._rows(db, row['phase'])) != 150:
-                raise ValueError('原件已变更或回传尚未收齐')
-            current = next(r for r in self._rows(db, row['phase']) if r['id'] == ident)
+            rows = self._rows(db, row['phase']) if row else []
+            if len(rows) != 150:
+                raise ReviewError('stale_review', '原件已变更或回传尚未收齐，请重新打开')
+            current = next(r for r in rows if r['id'] == ident)
+            if 'cursor' in body and body['cursor'] != self._cursor(current):
+                raise ReviewError('stale_review', '本题答卷或评审版本已变化，请重新打开')
             rule = db.execute('SELECT * FROM rules WHERE qid=? ORDER BY version DESC LIMIT 1', (row['qid'],)).fetchone()
             if not rule or body.get('rule') != rule['version'] or body.get('revision') != (current['revision'] or 0):
-                raise ValueError('规则或草稿版本已变化，请重新打开')
+                raise ReviewError('stale_review', '规则或草稿版本已变化，请重新打开')
             criteria = json.loads(rule['criteria'])
             checks = body.get('checks', {})
             state = body.get('state')
-            reason = str(body.get('reason', '')).strip()
-            reviewer = str(body.get('reviewer', '')).strip()
-            evidence = str(body.get('evidence', '')).strip()
+            if not isinstance(checks, dict) or not all(isinstance(body.get(k, ''), str) for k in ('evidence', 'reason')):
+                raise ValueError('五项判断、证据或理由格式错误')
+            reason = body.get('reason', '').strip()
+            reviewer = body.get('reviewer')
+            reviewer = reviewer.strip() if isinstance(reviewer, str) else ''
+            evidence = body.get('evidence', '').strip()
             if set(checks) != set(ITEMS) or any(checks[k] not in (('通过', '未通过', '待核查') if criteria[k].strip() else ('不适用',)) for k in ITEMS):
                 raise ValueError('五项判断与已确认适用项不一致')
             if state not in ('草稿', '待复核', '定稿') or not reviewer:
@@ -346,9 +495,21 @@ class ReviewStore:
                     raise ValueError('执行失败不能判为正确')
                 if not evidence:
                     raise ValueError('请保存可核查的原答证据')
-            if current['state'] == '定稿' and not reason:
-                raise ValueError('修改既有定稿须填写改分或复核原因')
             detail = dict(checks=checks, reason=reason, evidence=evidence, reviewer=reviewer)
+            previous = json.loads(current['detail']) if current['detail'] and current['rule'] == rule['version'] else {}
+            for field in ('reason', 'evidence'):
+                if field in previous and detail[field] == self._redact(previous[field]):
+                    detail[field] = previous[field]
+            if self._final(current):
+                review_reason = body.get('review_reason')
+                if (body.get('reopen') is not True or not isinstance(review_reason, str)
+                        or not review_reason.strip() or review_reason.strip() in
+                        (previous.get('reason'), previous.get('review_reason'),
+                         self._redact(previous.get('reason', '')), self._redact(previous.get('review_reason', '')))):
+                    raise ValueError('修改既有定稿须明确发起复核并填写新理由')
+                detail['review_reason'] = review_reason.strip()
+            elif previous.get('review_reason'):
+                detail['review_reason'] = previous['review_reason']
             db.execute('INSERT INTO grades VALUES (?,?,?,?,?,?,?)',
                        (ident, (current['revision'] or 0)+1, rule['version'], state, score, encode(detail), now()))
         return dict(state=state, score=score)
@@ -357,14 +518,13 @@ class ReviewStore:
     def comparison(self, phase):
         progress = self.progress(phase)
         if not progress['reveal']:
-            return dict(**progress, modules=[], divergence=None, answers={})
+            return dict(**progress, modules=[], answers={})
         modules = []
         groups = {t['module'] for t in phase_tasks(phase)}
         for label in sorted(groups) + ['附表', '无附件']:
             rows = [r for r in progress['matrix'] if r['module'] == label or
                     (label == '附表' and r['attached']) or (label == '无附件' and not r['attached'])]
             modules.append(dict(label=label, total=len(rows), correct={s: sum(r['cells'][s]['score'] for r in rows) for s in OWNERS}))
-        divergence = sum(len({c['score'] for c in r['cells'].values()}) > 1 for r in progress['matrix'])
         with self.db() as db:
             rows = self._rows(db, phase)
         answers = {}
@@ -390,7 +550,7 @@ class ReviewStore:
                         pass
             efficiency.append(dict(system=system, seconds_n=len(seconds), seconds_median=statistics.median(seconds) if seconds else None,
                                    tokens_n=len(tokens), tokens_median=statistics.median(tokens) if tokens else None))
-        return dict(**progress, modules=modules, divergence=divergence, answers=answers, rules=self.rules(phase),
+        return dict(**progress, modules=modules, answers=answers, rules=self.rules(phase),
                     dimensions=dimensions, efficiency=efficiency)
 
     @serialized
@@ -419,12 +579,15 @@ class ReviewStore:
             files[f'{owner}_{system}.csv'] = '\ufeff' + stream.getvalue()
         comparison = self.comparison(phase)
         lines = [f'# V4 第 {phase} 批课程逐题报告', '']
+        confirmer = self.members().get('C')
+        if confirmer:
+            lines.append(f'第 {phase} 批判分依据确认人　{confirmer}')
         for t in phase_tasks(phase):
             qid = t['qid']
-            lines += [f'## {qid} {t["skill"]}', '### A 段 题目和标准答案', t['question'], comparison['rules'][qid]['reference']]
+            lines += [f'## {qid} {t["skill"]}', '### 题目和标准答案', t['question'], comparison['rules'][qid]['reference']]
             for system in ('BASE1','BASE2','SELF'):
                 a = comparison['answers'][qid][system]
-                lines += [f'### {"C" if system=="SELF" else "B"} 段 {system} · {a["score"]} 分', a['answer'], encode(a['detail'])]
+                lines += [f'### {system} · {a["score"]} 分', a['answer'], encode(a['detail'])]
         files['课程逐题报告.md'] = '\n\n'.join(lines)
         files['评分明细及版本.json'] = encode(dict(history=history, returns=versions, changes=changes, rules=rule_versions))
         files['汇报数据.json'] = encode({k:v for k,v in comparison.items() if k not in ('answers','rules')})

@@ -15,3 +15,6 @@ grades.tmp
 /data/index_jan.csv
 /runs_v4/
 /local_workspace/
+/runs_v4_retest/
+/local_members.json
+/.v4-run.lock

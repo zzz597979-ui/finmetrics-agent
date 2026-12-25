@@ -1,6 +1,7 @@
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs
 import json,webbrowser,sys,mimetypes,os
+import local_credential
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError,URLError
 from agent import config,run,dump
@@ -9,9 +10,16 @@ from pathlib import Path
 from course_v4 import BANK,resolve
 from research import Research
 from trial_records import trial_records, summary as trial_summary, export_trials
-from run_v4 import formal_progress
+from run_v4 import WebBatch
+from review_v4 import ReviewError, review_selection
 
 class Handler(BaseHTTPRequestHandler):
+    def batches(self):
+        if not hasattr(self.server, 'batches'):
+            self.server.batches = WebBatch()
+        return self.server.batches
+
+
     def reply(self,obj,status=200):
         html=isinstance(obj,bytes)
         blob=obj if html else dump(obj).encode()
@@ -51,7 +59,17 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path=='/api/task':return self.reply(resolve(parse_qs(u.query)['qid'][0]))
                 if u.path=='/api/formal-progress':
                     if reviewer:return self.reply({'error':'正式运行进度在研究工作区查看'},403)
-                    return self.reply(formal_progress(int(parse_qs(u.query).get('phase',['1'])[0])))
+                    params = parse_qs(u.query)
+                    mode = params.get('retest', ['0'])[0]
+                    if mode not in ('0','1'):
+                        raise ValueError('请选择有效运行类型')
+                    data = self.batches().progress(int(params.get('phase',['1'])[0]), mode == '1')
+                    data['verified'] = getattr(self.server, 'deepseek_verified', False) and bool(config()[2])
+                    data['model'] = data['model'] or model
+                    members = self.server.review.members() if self.server.review else {}
+                    data['operator'] = members.get('A', '')
+                    data['coordinator'] = members.get('C', '')
+                    return self.reply(data)
                 if u.path=='/api/trials':
                     if reviewer:return self.reply({'error':'试跑记录在研究工作区查看'},403)
                     query=parse_qs(u.query)
@@ -73,7 +91,10 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path=='/api/providers/deepseek':
                     enabled=not reviewer
                     configured=enabled and base=='https://api.deepseek.com' and bool(config()[2])
-                    return self.reply(dict(enabled=enabled,configured=configured,verified=configured and getattr(self.server,'deepseek_verified',False)))
+                    return self.reply(dict(enabled=enabled, configured=configured,
+                        verified=configured and getattr(self.server,'deepseek_verified',False),
+                        remembered=enabled and getattr(self.server,'remembered',False),
+                        can_remember=enabled and os.name=='nt', needs_update=enabled and getattr(self.server,'needs_update',False)))
                 if u.path=='/api/dirs':
                     folder=parse_qs(u.query).get('path',[''])[0]
                     d=location(folder)
@@ -83,11 +104,39 @@ class Handler(BaseHTTPRequestHandler):
                     store=review_store
                     if not store:return self.reply({'error':'评分接口只在评审工作区启用'},403)
                     query=parse_qs(u.query)
+                    if u.path in ('/api/v4/review/next', '/api/v4/review/view'):
+                        query = parse_qs(u.query, keep_blank_values=True)
+                        if any(len(v) != 1 for v in query.values()):
+                            raise ReviewError('duplicate_parameter', '评审参数不能重复')
+                        params = {k: v[0] for k, v in query.items()}
+                        if params.keys() - {'phase', 'qid', 'slot', 'dispute', 'cursor'}:
+                            raise ReviewError('invalid_parameter', '未知评审参数')
+                        if 'cursor' in params and u.path.endswith('/next'):
+                            raise ReviewError('invalid_parameter', '浏览游标仅用于指定查阅')
+                        batch = params.get('phase', '1')
+                        if batch not in ('1', '2'):
+                            raise ReviewError('invalid_phase', '请选择有效批次')
+                        phase = int(batch)
+                        slot = params.get('slot', '')
+                        if slot not in ('', '0', '1', '2'):
+                            raise ReviewError('invalid_slot', '请选择同题匿名答卷甲、乙或丙')
+                        slot = int(slot) if slot else None
+                        qid = params.get('qid') or None
+                        if params.get('dispute', '0') not in ('0', '1'):
+                            raise ReviewError('invalid_queue', '请选择有效评审队列')
+                        dispute = params.get('dispute') == '1'
+                        review_selection(phase, qid, slot, dispute)
+                        if u.path.endswith('/view'):
+                            if dispute:
+                                raise ReviewError('invalid_queue', '指定查阅请使用匿名答卷浏览')
+                            return self.reply(store.view_review(phase, qid, slot, params.get('cursor')))
+                        return self.reply(store.next_review(phase, qid, dispute, slot))
                     phase=int(query.get('phase',['1'])[0])
-                    if u.path=='/api/v4/progress':return self.reply(store.progress(phase))
+                    if u.path=='/api/v4/members':return self.reply(store.members())
+                    if u.path=='/api/v4/progress':return self.reply(store.progress(phase, anonymous=query.get('anonymous')==['1']))
+                    if u.path=='/api/v4/rules/view':return self.reply(store.rule_view(phase, anonymous=query.get('anonymous')==['1']))
                     if u.path=='/api/v4/rules':return self.reply(store.rules(phase))
                     if u.path=='/api/v4/rules/drafts':return self.reply(store.drafts(phase))
-                    if u.path=='/api/v4/review/next':return self.reply(store.next_review(phase,query.get('qid',[None])[0] or None,query.get('dispute',['0'])[0]=='1',int(query['slot'][0]) if 'slot' in query and query['slot'][0] else None))
                     if u.path=='/api/v4/comparison':return self.reply(store.comparison(phase))
             if self.command=='DELETE' and u.path.startswith('/api/conversations/'):
                 parts=u.path.split('/')
@@ -99,6 +148,18 @@ class Handler(BaseHTTPRequestHandler):
                 limit=64_000_000 if u.path in ('/api/v4/imports/preview','/api/datasets') else 1_000_000
                 if not 0<size<=limit:raise ValueError('请求长度超限')
                 body=json.loads(self.rfile.read(size))
+                if u.path in ('/api/formal/preflight', '/api/formal/start'):
+                    if reviewer:
+                        return self.reply({'error':'测评执行仅限研究工作区'},403)
+                    if self.command != 'POST' or not isinstance(body,dict):
+                        raise ValueError('请求格式错误')
+                    batches = self.batches()
+                    verified = getattr(self.server, 'deepseek_verified', False)
+                    if u.path.endswith('/preflight'):
+                        if set(body) != {'phase','retest'}:
+                            raise ValueError('仅支持批次和运行类型')
+                        return self.reply(batches.check(body['phase'], body['retest'], verified))
+                    return self.reply(batches.start(body, verified))
                 if u.path=='/api/trials/export':
                     if reviewer:return self.reply({'error':'试跑记录在研究工作区导出'},403)
                     phase=int(body['phase'])
@@ -106,6 +167,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(export_trials(records,body.get('ids'),phase))
                 if u.path=='/api/providers/deepseek':
                     if reviewer:return self.reply({'error':'评审工作区仅允许本地试算'},403)
+                    batches = self.batches()
+                    if body.get('forget') is True:
+                        with batches.lock:
+                            if batches.running:
+                                raise ValueError('批测期间不能切换密钥')
+                            if os.name == 'nt':
+                                local_credential.forget()
+                            for name in ('FIN_KEY','FIN_MODEL','FIN_BASE'):
+                                os.environ.pop(name, None)
+                            self.server.deepseek_verified = self.server.remembered = self.server.needs_update = False
+                        return self.reply(dict(enabled=True,configured=False,verified=False))
                     key=body.get('key','')
                     if not isinstance(key,str):raise ValueError('请输入有效的 DeepSeek API Key')
                     key=key.strip() or (config()[2] if base=='https://api.deepseek.com' else '')
@@ -116,20 +188,33 @@ class Handler(BaseHTTPRequestHandler):
                         with urlopen(request,timeout=15) as response:
                             available={item['id'] for item in json.load(response)['data']}
                     except HTTPError as exc:
+                        if exc.code in (401,403) and key == config()[2]:
+                            self.server.deepseek_verified = False
+                            self.server.needs_update = True
                         return self.reply({'error':f'DeepSeek 连接验证失败（HTTP {exc.code}）'},400)
                     except (URLError,TimeoutError,ValueError,KeyError,TypeError):
                         return self.reply({'error':'无法访问 DeepSeek 模型列表，请检查网络后重试'},400)
                     if 'deepseek-flash' not in available:raise ValueError('当前 API Key 无法访问 deepseek-flash')
-                    os.environ.update(FIN_BASE='https://api.deepseek.com',FIN_MODEL='deepseek-flash',FIN_KEY=key)
-                    self.server.deepseek_verified=True
+                    with batches.lock:
+                        if batches.running:
+                            raise ValueError('批测期间不能切换密钥')
+                        if body.get('remember') is True:
+                            local_credential.remember(key)
+                            self.server.remembered = True
+                        elif getattr(self.server,'remembered',False) and body.get('remember') is False:
+                            local_credential.forget()
+                            self.server.remembered = False
+                        self.server.needs_update = False
+                        os.environ.update(FIN_BASE='https://api.deepseek.com',FIN_MODEL='deepseek-flash',FIN_KEY=key)
+                        self.server.deepseek_verified=True
                     return self.reply(dict(enabled=True,configured=True,verified=True,model='deepseek-flash'))
                 if u.path.startswith('/api/v4/'):
                     store=review_store
                     if not store:return self.reply({'error':'评分接口只在评审工作区启用'},403)
                     if u.path=='/api/v4/imports/preview':return self.reply(store.preview(int(body['phase']),body['files']))
                     if u.path=='/api/v4/imports/confirm':return self.reply(store.confirm(body['token'],body.get('resolutions')))
-                    if u.path=='/api/v4/rules':return self.reply(store.save_rule(body['qid'],body['reference'],body['criteria'],body['reviewer'],body['version']))
-                    if u.path=='/api/v4/rules/drafts':return self.reply(store.save_drafts(body['drafts']))
+                    if u.path=='/api/v4/rules':return self.reply(store.confirm_rule(body))
+                    if u.path=='/api/v4/rules/drafts':return self.reply(store.save_drafts(body['drafts'],body.get('phase')))
                     if u.path.startswith('/api/v4/reviews/') and self.command=='PUT':return self.reply(store.save_review(u.path.rsplit('/',1)[1],body))
                     if u.path=='/api/v4/exports':return self.reply(store.export(int(body['phase']),body.get('formal',False)))
                 if u.path=='/api/datasets':return self.reply(research_store.import_data(body))
@@ -153,6 +238,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(run(task['question'],allowed=task['files'],live=mode!='offline',logdir=ROOT/'logs'/'preview',tag='V4_'+task['qid']))
                     raise ValueError('自由分析请先创建会话并关联明确的数据版本')
             self.reply({'error':'没有此接口'},404)
+        except ReviewError as exc:self.reply({'error':str(exc),'code':exc.code},400)
         except Exception as exc:self.reply({'error':str(exc)},400)
 
     do_GET=do_POST=do_PUT=do_DELETE=handle_api
@@ -164,8 +250,18 @@ if __name__=='__main__':
     server.research=Research(local/'research')
     server.review_research=Research(local/'review_research')
     from review_v4 import ReviewStore
-    server.review=ReviewStore(local/'review')
+    server.review=ReviewStore(local/'review', ROOT/'local_members.json')
     server.default_workspace='review' if '--review' in sys.argv else 'research'
+    server.batches = WebBatch(enabled='--execute-v4' in sys.argv and '--review' not in sys.argv)
+    if os.name == 'nt' and not config()[2] and server.default_workspace == 'research':
+        try:
+            saved = local_credential.read()
+            if saved:
+                os.environ.update(FIN_BASE='https://api.deepseek.com',FIN_MODEL='deepseek-flash',FIN_KEY=saved)
+                server.remembered = True
+            del saved
+        except ValueError:
+            server.needs_update = True
     url=f'http://127.0.0.1:{server.server_port}'
     print('FinMetrics | '+url,flush=True)
     if '--open' in sys.argv:

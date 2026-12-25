@@ -1,6 +1,7 @@
-from checks import validate, grouped_total, explicit_exclusion, adjacent_returns_request, sample_scope
+from checks import endpoint_codes, index_endpoints, validate, grouped_total, explicit_exclusion, adjacent_returns_request, sample_scope
+from answer_checks import collider_answer
 from course_v4 import execute, dictionary, EXTRA
-import json,os,re,time,urllib.request,uuid
+import math,json,os,re,time,urllib.request,uuid
 from metrics import ROOT,tables,load,fit
 
 def dump(obj):
@@ -43,6 +44,10 @@ def offline(q,available,strict=False):
         if by not in cols or value not in cols:
             raise ValueError('分组或汇总字段不存在。可用字段 '+', '.join(cols))
         return [tool('audit',by=[by],cols=[value])]
+    if index_endpoints(q):
+        from checks import series_fields
+        group, columns = series_fields(dictionary(available)[path])
+        return [tool('series', cols=columns, by=[group])]
     if adjacent_returns_request(q):
         required=['Indexcd','Trddt','Clsindex','Retindex']
         if not all(c in cols for c in required):raise ValueError('相邻收益计算需要字段 '+', '.join(required))
@@ -109,6 +114,9 @@ def offline(q,available,strict=False):
     return [tool('corr' if '相关' in q else 'describe',cols=list(dict.fromkeys(found)))]
 
 def summarize(call,r,question=''):
+    if call['op'] == 'series' and index_endpoints(question):
+        from course_v4 import DICT
+        return endpoint_summary(question, r, DICT.get(call['file']))
     if call['op']=='series' and adjacent_returns_request(question):
         lines=['每个指数按交易日排序，利用切片内相邻两个收盘价计算简单收益。']
         for code, stats in r['groups'].items():
@@ -193,17 +201,35 @@ ANSWER_RULES = (
 )
 
 
+def semilog_term(q):
+    """Only convert a named coefficient in a log-level short/long comparison."""
+    if ('双对数' in q or '百分点' in q or '弹性' in q or
+            not all(word in q for word in ('短模型', '长模型', '百分比'))):
+        return None
+    match = re.search(r'\b(?:log_\w+|ln_\w+)\s*~', q, re.ASCII)
+    term = re.search(r'\b([A-Za-z_]\w*)\s*(?:的\s*)?系数', q, re.ASCII)
+    if not match or not term or term[1].startswith(('log_', 'ln_')):
+        return None
+    return term[1]
+
+
 def comparison_values(q, fits):
     """Compute contrasts from compatible fits, including separate SE calls."""
     targets = set(re.findall(r'([A-Za-z_][A-Za-z_0-9:]*)\s*(?:的\s*)?(?:系数差|[tT]\s*值)', q))
     groups = {}
+    samples = {}
     for call, result in fits:
         if call['op'] != 'ols':
             continue
         key = (call['file'], call['y'], tuple(sorted(call.get('fe', []))),
                call.get('cluster', ''), tuple(sorted(call['x'])), sample_scope(call))
+        sample = (result.get('n'), result.get('sample_id'))
+        if key in samples and samples[key] != sample:
+            raise ValueError('相同模型的实际估计样本不一致')
+        samples[key] = sample
         groups.setdefault(key, {}).update(result['estimates'])
     values = []
+    rate_term = semilog_term(q)
     for key, methods in groups.items():
         file, y, _, _, terms, _ = key
         selected = [name for name in terms if name in targets] or terms
@@ -217,24 +243,68 @@ def comparison_values(q, fits):
                         diff = ref - methods['classic'][name]['se']
                         values.append(dict(file=file, y=y, x=terms, term=name, reference=method,
                                            reference_minus_classic_pct=100*diff/ref))
-        if '短模型' in q and '长模型' in q and '系数差' in q:
+        if rate_term or ('短模型' in q and '长模型' in q and '系数差' in q):
             for other, longer in groups.items():
                 if other[:4] != key[:4] or other[5] != key[5] or not set(terms) < set(other[4]):
                     continue
                 short = next(iter(methods.values()))
                 long = next(iter(longer.values()))
+                if rate_term:
+                    if rate_term not in terms or not y.startswith(('log_', 'ln_')):
+                        continue
+                    if not samples[key][1] or not samples[other][1]:
+                        raise ValueError('缺少估计样本行标识')
+                    separate = bool(re.search('各自样本|分别使用.*样本|允许不同样本', q))
+                    if samples[key] != samples[other] and not separate:
+                        raise ValueError('短模型和长模型实际样本行不同，无法直接比较')
+                    unit = re.search(r'(?:增加|提高|变动|多)\s*(\d+(?:\.\d+)?)\s*(?:个单位|单位|年)', q)
+                    change = float(unit[1]) if unit else 1
+                    a, b = short[rate_term]['coef'], long[rate_term]['coef']
+                    approximate = '近似' in q and '精确' not in q
+                    convert = float if approximate else math.expm1
+                    short_rate, long_rate = convert(a*change), convert(b*change)
+                    values.append(dict(file=file, y=y, term=rate_term, short_x=terms, long_x=other[4],
+                                       short_coef=a, long_coef=b, short_pct=100*short_rate, long_pct=100*long_rate,
+                                       short_n=samples[key][0], long_n=samples[other][0], change=change,
+                                       approximate=approximate, same_sample=samples[key] == samples[other],
+                                       ratio=short_rate/long_rate if long_rate else None))
+                    continue
                 for name in selected:
                     values.append(dict(file=file, y=y, term=name, short_x=terms, long_x=other[4],
                                            short_minus_long=short[name]['coef']-long[name]['coef']))
+    if rate_term and len(values) != 1:
+        raise ValueError('请在同一文件和筛选范围内分别估计对数因变量的短、长模型，并包含指定系数')
     return values
 
 
+def display_digits(q, default):
+    match = re.search(r'(?:保留|至)\s*([0-9一二三四五六]+)\s*位|[（(]\s*(\d+)\s*位小数', q)
+    if not match:
+        match = re.search(r'(\d+)\s*位小数', q)
+        return min(int(match[1]), 12) if match else default
+    value = match[1] or match[2]
+    return min(int(value), 12) if value.isdigit() else '一二三四五六'.index(value) + 1
+
+
 def summarize_comparisons(q, contrasts):
-    precision = re.search(r'(?:保留|至)\s*(\d+)\s*位|[（(]\s*(\d+)\s*位小数', q)
-    digits = min(int(precision[1] or precision[2]), 12) if precision else 6
+    digits = display_digits(q, 2 if semilog_term(q) else 6)
     lines = []
     for item in contrasts:
         term = item['term']
+        if 'short_pct' in item:
+            ratio_spec = re.search(r'(?:之比|比值|比率)[^。；]{0,12}?(?:保留|至)\s*(\d+)\s*位', q)
+            ratio_digits = min(12, int(ratio_spec[1])) if ratio_spec else 2
+            ratio = '分母为零，无法计算' if item['ratio'] is None else f"{item['ratio']:.{ratio_digits}f}"
+            if not item['same_sample']:
+                lines.append(f"各自样本估计，短模型 N={item['short_n']}，长模型 N={item['long_n']}。")
+            lines.append(f"{term} 短模型回报率 {item['short_pct']:.{digits}f}%，"
+                         f"长模型回报率 {item['long_pct']:.{digits}f}%" +
+                         (f"，短/长 = {ratio}。" if '之比' in q or '比值' in q else '。'))
+            lines.append(f"依据：短、长模型系数分别为 {item['short_coef']:.10g}、{item['long_coef']:.10g}。"
+                         f"变化量 Δ={item['change']:g}，" +
+                         ("用 100 × β × Δ 近似换算。" if item['approximate'] else
+                          "用 100 × (exp(β × Δ) − 1) 换算。") +
+                         ("按未舍入的回报率求比。" if '之比' in q or '比值' in q else ''))
         if 'short_minus_long' in item:
             lines.append(f"{term} 短模型系数 − 长模型系数 = {item['short_minus_long']:.{digits}f}")
             theory = re.search(r'理论偏误\s*([+-]?\d+(?:\.\d+)?)', q)
@@ -244,6 +314,46 @@ def summarize_comparisons(q, contrasts):
         if 'reference_minus_classic_pct' in item:
             lines.append(f"{term} 常规标准误相对 {item['reference']} 的低估比例 = {item['reference_minus_classic_pct']:.{digits}f}%")
     return '\n'.join(lines)
+
+
+def endpoint_summary(q, result, catalog=None):
+    """Render the requested endpoints directly from the dated records."""
+    groups = result['groups']
+    fields = result['fields']
+    if catalog:
+        codes = endpoint_codes(q, catalog, fields['group'])
+        if codes and not re.search('各指数|各自|两个指数|各组|全部|每个|所有', q):
+            missing = codes - groups.keys()
+            if missing:
+                raise ValueError(f'缺少指定代码 {sorted(missing)}')
+            groups = {code: groups[code] for code in sorted(codes)}
+    digits = display_digits(q, 2)
+    lines = [f"依据：按 {fields['group']} 分组，依 {fields['date']} 升序取同一行的日期与 {fields['price']}。"]
+    for code, stats in groups.items():
+        price_digits = 3 if '收益' in q else digits
+        line = f"{code}：{stats['n']} 个交易日，首日 {stats['start']} 收盘 {stats['first']:.{price_digits}f}"
+        if re.search('首尾|末日|收益|起止|期末|最后', q):
+            line += f"，末日 {stats['end']} 收盘 {stats['last']:.{price_digits}f}"
+        if '简单收益' in q or ('区间收益' in q and '对数' not in q):
+            line += f"，简单收益率 = (末值 / 首值 − 1) × 100% = {100*stats['simple']:.{digits}f}%"
+        if '对数收益' in q:
+            if stats['log'] is None:
+                raise ValueError(f"{code} 首末价格须为正，无法计算对数收益")
+            line += f"，对数收益 ln(末值 / 首值) = {stats['log']:.{digits}f}"
+        lines.append(line + '。')
+    return '\n'.join(lines)
+
+
+def semilog_conversion(q):
+    """Convert a supplied log-level coefficient, without inferring a causal effect."""
+    if ('半对数' not in q or '百分比' not in q or not re.search(r'(?:log_|ln_)', q)
+            or '双对数' in q or '百分点' in q or '弹性' in q):
+        return None
+    match = re.search(r'β[̂]?\s*=\s*([+-]?\d+(?:\.\d+)?)', q)
+    if not match:
+        return None
+    beta = float(match[1])
+    return dict(coef=beta, exact_pct=100*math.expm1(beta), linear_pct=100*beta)
 
 
 def answer_payload(q, fits, contrasts):
@@ -266,6 +376,7 @@ def answer_payload(q, fits, contrasts):
 def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
     start=time.perf_counter()
     record=dict(plan_retries=0,retries=0,question=q,model=config()[1] if live else 'offline',checks=[],errors=[],steps=[],tokens=None,status='运行失败',comparisons=[])
+    record['verification'] = dict(status='未核验', evidence={}, missing=[])
     steps=record['steps']
     usage=[]
     def llm(msg):
@@ -274,8 +385,18 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
         available=select_tables(q,folder,allowed,live)
         if not live and sum(name in q for name in available)>1:raise ValueError('离线规则不支持多表，请切换模型')
         if tag.startswith('V4_') and not live:raise ValueError('V4 题库试跑需要模型，离线仅提供自由试算')
+        catalog=dictionary(available) if live or index_endpoints(q) else None
+        conversion = semilog_conversion(q) if not available else None
         if live:
-            catalog=dictionary(available)
+            if conversion:
+                record['comparisons'] = [conversion]
+                digits = display_digits(q, 2)
+                calculation = (f"其他条件不变，按自然对数模型换算，100 × (exp(β) − 1) = "
+                               f"{conversion['exact_pct']:.{digits}f}%。"
+                               f"100β = {conversion['linear_pct']:.6g}% 只是一阶近似。")
+                if '每多一年教育' in q and '工资' in q:
+                    calculation = f"每多一年教育，工资预计变动 {conversion['exact_pct']:.{digits}f}%。" + calculation
+                q = q + '\n程序核算：' + calculation + '请直接引用核算值。'
             msgs=[dict(role='system',content=SCHEMA),dict(role='user',content=q+'\n可用字段 '+dump(catalog))]
         for attempt in range(2):
             record['plan_retries']=record['retries']=attempt
@@ -286,11 +407,16 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
                     raw=llm(msgs)
                     plan=json.loads(raw.strip().removeprefix('```json').removesuffix('```'))
                     if plan.get('text') and not available:
-                        record['reply']=str(plan['text']);break
+                        if conversion and '应直接写' in q:
+                            record['reply'] = calculation
+                            record['verification'].update(status='已核验', evidence={'换算':'comparisons.0.exact_pct', '近似':'comparisons.0.linear_pct'})
+                        else:
+                            record['reply'] = str(plan['text'])
+                        break
                     calls=plan.get('calls',[])
                 else:calls=offline(q,available)
                 if not isinstance(calls,list) or not 1<=len(calls)<=5:raise ValueError('需要 1 到 5 个工具调用')
-                record['checks']=validate(q,calls)
+                record['checks']=validate(q,calls,catalog)
                 fits=[]
                 for call in calls:
                     if call['file'] not in available:raise ValueError('文件未授权')
@@ -299,13 +425,45 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
                     fits.append((call,result))
                 contrasts=comparison_values(q,fits)
                 record['comparisons']=contrasts
-                if live:
+                explanation = any(word in q for word in ('解释', '为什么', '连乘', '波动', '相关系数',
+                                                          '均值', '标准差', '年化', '最大', '最小', '显著', '检验'))
+                calculated = None
+                if index_endpoints(q):
+                    call, result = next(pair for pair in fits if pair[0]['op'] == 'series')
+                    record['verification'].update(status='已核验', evidence={'日期与价格':'groups.*.first_key/last_key/first/last', '交易日数':'groups.*.n', '收益':'groups.*.simple/log'})
+                    calculated = endpoint_summary(q, result, catalog[call['file']])
+                elif semilog_term(q):
+                    record['verification'].update(status='已核验', evidence={'百分比':'comparisons.0.short_pct/long_pct', '比值':'comparisons.0.ratio'})
+                    calculated = summarize_comparisons(q, contrasts)
+                if calculated and not explanation and len(fits) <= (2 if contrasts else 1):
+                    record['reply'] = calculated
+                elif calculated and live:
+                    prompt = answer_payload(q, fits, contrasts) + '\n已核算：' + calculated
+                    extra = llm([dict(role='system', content='只补充题目要求的文字解释，不复述数值或公式。'),
+                                 dict(role='user', content=prompt)])
+                    record['reply'] = calculated
+                    if extra.strip() and not re.search(r'\d|[%％]', extra):
+                        record['reply'] += '\n' + extra
+                        record['verification']['status'] = '部分核验'
+                    else:
+                        record['verification'].update(status='待核验', missing=['文字解释缺失或含未核实数值'])
+                        record['reply'] += '\n文字解释待核实。'
+                elif live:
                     record['reply']=llm([dict(role='system',content=ANSWER_RULES),
                                          dict(role='user',content=answer_payload(q,fits,contrasts))])
                 else:
                     answers=[summarize(c,r,q) for c,r in fits]
                     if contrasts:answers.append(summarize_comparisons(q,contrasts))
+                    if calculated:
+                        record['verification'].update(status='待核验', missing=['复合问题需补充解释'])
                     record['reply']='离线计算 · 未调用模型\n'+'\n\n'.join(answers)
+                causal = collider_answer(q, fits, display_digits(q, 2))
+                if causal:
+                    record['reply'], sources = causal
+                    record['verification'].update(status='已核验', evidence=sources)
+                elif '对撞点' in q:
+                    record['reply'] = '缺少明确的估计目标或真值，无法核验具体因果关系。'
+                    record['verification'].update(status='待核验', missing=['缺少明确的估计目标或真值，无法核验因果解释'])
                 break
             except (ValueError,KeyError,TypeError,AttributeError,IndexError) as ex:
                 record['errors'].append(dict(attempt=attempt+1,error=str(ex),plan=raw,partial=steps[initial:]))
@@ -318,7 +476,10 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
     except Exception as ex:
         if not record['errors'] or record['errors'][-1]['error'] != str(ex):
             record['errors'].append(dict(attempt=0,error=str(ex),plan='',partial=[]))
+        record['verification'].update(status='未通过', missing=[str(ex)])
         record['reply']='运行失败 · '+str(ex)
+    record['model_calls'] = len(usage)
+    record['usage'] = usage
     if usage and all(n is not None for n in usage):record['tokens']=sum(usage)
     record['seconds']=round(time.perf_counter()-start,3)
     if logdir:

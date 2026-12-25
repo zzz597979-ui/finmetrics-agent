@@ -13,6 +13,37 @@ def explicit_exclusion(q):
     return match.groups() if match else None
 
 
+def index_endpoints(q):
+    return bool('相邻收盘' not in q and '连乘' not in q and
+            re.search(r'收盘|价格|点数|收市|区间收益', q) and
+            re.search(r'首个交易日|首日|末日|首尾|起止|期初|期末|最后一个交易日|第一个交易日|区间收益', q))
+
+
+def series_fields(meta):
+    fields = meta.get('fields', {})
+    if not isinstance(fields, dict):
+        raise ValueError('缺少字段角色说明，请提供代码、日期和收盘列的字典')
+    roles = []
+    for role, pattern in [('代码', '代码|标识|证券编号|分组键'), ('日期', '日期|交易日|交易时间|时间戳'),
+                          ('收盘', '收盘|收市'), ('日收益', '日回报|日收益')]:
+        names = [name for name, description in fields.items() if re.search(pattern, description)
+                 and (role != '收盘' or not re.search('收益|回报|涨跌', description))]
+        if len(names) > 1 or (not names and role != '日收益'):
+            raise ValueError(f'字段字典缺少唯一的{role}列')
+        roles.extend(names)
+    return roles[0], roles[1:]
+
+
+def endpoint_codes(q, meta, group):
+    description = meta['fields'][group]
+    codes = set(re.findall(r'(?<![a-zA-Z\d])\d{3,}(?!\d)', q))
+    for code, label in re.findall(r'(\d+)([^、，,）)]+)', description):
+        if label in q:
+            codes.difference_update(re.findall(r'\d+', label))
+            codes.add(code)
+    return codes
+
+
 def adjacent_returns_request(q):
     return '相邻收盘' in q and 'Retindex' in q and '非缺失' in q
 
@@ -21,7 +52,7 @@ def sample_scope(call):
     return tuple(tuple(sorted((name, str(value)) for name, value in call.get(kind, {}).items()))
                  for kind in ('where', 'exclude'))
 
-def validate(q, calls):
+def validate(q, calls, catalog=None):
     checked=[]
     def require(ok,message):
         if not ok: raise ValueError('题意校验失败 · '+message)
@@ -35,12 +66,37 @@ def validate(q, calls):
             if not isinstance(c.get(key,''),str):raise ValueError(key+' 必须是字符串')
         for key in ('where','exclude'):
             if not isinstance(c.get(key,{}),dict):raise ValueError(key+' 必须是字段与取值的对象')
+    if re.search(r'检查是否有名为\s*\w+\s*的', q, re.ASCII):
+        require(any(c.get('op') == 'schema' and c.get('file') in q for c in calls),
+                '先用 schema 核对指定文件的完整字段列表')
     grouped=grouped_total(q)
     if grouped:
         by,value=grouped
         require(any(c['op']=='audit' and c.get('by')==[by] and value in c.get('cols',[])
                     and ('全表' not in q or not (c.get('where') or c.get('exclude'))) for c in calls),
                 f'按 {by} 分组汇总 {value}，使用 audit，by=["{by}"], cols=["{value}"]；全表合计不得筛除记录')
+    if index_endpoints(q):
+        require(not re.search(r'20\d{2}[-/年]\d{1,2}.*(?:至|到|—|~|～).*20\d{2}', q),
+                '指定日期区间需要先提供对应切片，不能直接使用全表')
+        if catalog is None:
+            from course_v4 import DICT
+            catalog = DICT
+        series = [c for c in calls if c.get('op') == 'series']
+        require(len(series) == 1, '首尾收盘须按交易日期取整行，使用 series，不能用极值或众数替代')
+        call = series[0]
+        name = call.get('file')
+        require(name in catalog and ('.csv' not in q or name in q), '使用题目指定文件及字段字典')
+        meta = catalog[name]
+        group, columns = series_fields(meta)
+        require(call.get('by') == [group] and call.get('cols') in (columns, columns[:2]),
+                f'使用 series，by={[group]}，cols={columns}，日收益列可省略')
+        codes = endpoint_codes(q, meta, group)
+        filters = call.get('where', {})
+        if re.search('各指数|各自|两个指数|各组|全部|每个|所有', q) or len(codes) != 1:
+            require(not filters, '保留全部指数及分组')
+        elif filters:
+            require(filters == {group: next(iter(codes))}, '使用指定代码，保留全时段')
+        require(not call.get('exclude'), '保留完整日期窗口')
     if adjacent_returns_request(q):
         require(any(c.get('op')=='series' and c.get('by')==['Indexcd']
                     and c.get('cols')==['Trddt','Clsindex','Retindex'] and not any(sample_scope(c))
@@ -113,6 +169,9 @@ def validate(q, calls):
                         '用长模型的常规协方差计算拐点')
         elif 'pagan' in q.lower() or re.search('HC[0-3]',q):
             models=matching(terms)
+    if '对撞点' in q and formula:
+        require(len(models) == 1 and any(not c.get('where') and not c.get('exclude') for c in matching(terms)),
+                '按完整样本估计指定的含截距回归')
     if 'pagan' in q.lower() or 'Breusch' in q:
         require(any(c.get('bp') is True for c in models),'在指定模型上执行 Breusch–Pagan 检验')
     hc=set(re.findall('HC[0-3]',q))

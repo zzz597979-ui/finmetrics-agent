@@ -12,16 +12,16 @@ def normalized(question):
 
 
 def trial_records(research, logdir, phase):
-    if phase not in (1, 2):
+    if phase not in (0, 1, 2):
         raise ValueError('请选择有效测评批次')
-    tasks = {normalized(t['question']): t for t in BANK.values() if t['phase'] == phase}
+    tasks = {normalized(t['question']): t for t in BANK.values() if not phase or t['phase'] == phase}
     records = []
 
     def add(result, ident, source, created, files, title='', versions=None):
         task = tasks.get(normalized(result.get('question', '')))
         if not task:
             return
-        records.append(dict(id=ident, qid=task['qid'], phase=phase, skill=task['skill'],
+        records.append(dict(id=ident, qid=task['qid'], phase=task['phase'], skill=task['skill'],
                             source=source, created_at=created, title=title,
                             files=list(files if files is not None else task['files']),
                             expected_files=task['files'], versions=versions or {}, result=result))
@@ -74,11 +74,11 @@ def export_trials(records, ids, phase):
     writer.writerow(fields)
     for item in selected:
         row, result = summary(item), item['result']
-        writer.writerow(map(safe_cell, [phase, row['qid'], row['skill'], row['source'], row['id'], row['title'],
+        writer.writerow(map(safe_cell, [row['phase'], row['qid'], row['skill'], row['source'], row['id'], row['title'],
             row['created_at'], row['model'], row['status'], row['seconds'], row['tokens'], row['retries'], row['steps'],
             '、'.join(row['files']), '、'.join(row['expected_files']), result.get('question', ''), result.get('reply', ''),
             '\n'.join(e.get('error', '') for e in result.get('errors', []))]))
-    prefix = f'V4-P{phase}-试跑记录-{len(selected)}条'
+    prefix = (f'V4-P{phase}' if phase else '百题汇总') + f'-试跑记录-{len(selected)}条'
     return dict(files={prefix + '.csv': '\ufeff' + stream.getvalue(),
                        prefix + '.json': json.dumps(dict(kind='exploratory', phase=phase, records=selected),
                                                      ensure_ascii=False, indent=2)}, count=len(selected))

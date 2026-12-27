@@ -147,17 +147,20 @@
             <p>两批各 50 题 · 三方独立答题 · 统一复核</p>
           </div>
           <select id="phase" aria-label="评测批次">
+            <option value="0">汇总 100 题</option>
             <option value="1">首批 50</option>
             <option value="2">增补 50</option>
           </select>
         </div>
         <div class="tabs" id="course-tabs">
-          <button data-course-tab="bank" class="active">题库与试跑</button
+          <button data-course-tab="impact" class="active">优化复测</button
+          ><button data-course-tab="bank">题库与试跑</button
           ><button data-course-tab="trials">试跑记录</button
           ><button data-course-tab="formal">正式测评</button
           ><button data-course-tab="review">三方评分中心</button
           ><button data-course-tab="report">研究结论与导出</button>
         </div>
+        <div id="course-impact" hidden></div>
         <div id="course-bank">
           <div class="assessment-context"><span class="tag">开发试跑</span><span>单题调试与演示，记录不计入正式成绩。</span><button id="open-formal" class="text-button">查看正式测评 ↗</button></div>
           <details class="research-card" id="research-case">

@@ -304,7 +304,9 @@ class CourseTests(unittest.TestCase):
         self.assertIn('0.47', result['reply'])
         self.assertIn('-0.53', result['reply'])
         self.assertNotIn('D 与 Y', result['reply'])
-        self.assertEqual(result['tokens'], 7)
+        self.assertEqual(result['tokens'], 3)
+        self.assertEqual(result['model_attempts'], 1)
+        self.assertEqual(result['routing']['requests'][0]['phase'], 'plan')
         renamed = dict(op='ols', y='z', x=['t','s'])
         estimate = dict(n=30, estimates={'classic':{'t':{'coef':1.2}}})
         q = 'z ~ t + s，报告 t 的系数，与真值 1 比较，解释对撞点'

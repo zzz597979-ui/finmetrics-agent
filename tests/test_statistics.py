@@ -66,6 +66,15 @@ class StatisticsTests(unittest.TestCase):
         self.assertIsNone(serial_mean(q.replace('有何风险？','的数值。')))
         self.assertIsNone(serial_mean(q+'另请计算标准误。'))
 
+    def test_mixed_se_requests_are_not_silently_dropped(self):
+        from answer_checks import serial_mean
+        q = '斜率两期为 0.3、0.7。求时间均值，若有自相关，按独立期计算标准误会带来哪些风险？'
+        self.assertEqual(serial_mean(q)['mean'], .5)
+        for request in ('均值和标准误', '均值、标准误', '均值并给出均值标准误'):
+            self.assertIsNone(serial_mean(q.replace('时间均值', request)))
+        self.assertIsNone(serial_mean(q.replace('自相关','负序列相关')))
+        self.assertIsNone(serial_mean(q.replace('会带来哪些风险？','是多少？')))
+
     def test_alternate_annualization_and_code(self):
         meta = {'symbol':'证券代码(010甲、030乙)','day':'日期','px':'收盘价','ret':'日收益'}
         df = pd.DataFrame({'symbol':['010','030','030'],'day':['2024-02-01','2024-02-02','2024-02-01'],

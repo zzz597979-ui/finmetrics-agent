@@ -1117,7 +1117,7 @@ async function selectTask(qid) {
     try {
       const result = await api("chat", { qid, model, authorize: true });
       if (selectedTask === qid) {
-        $("#trial-result").innerHTML = `<div class="trial-result-heading">${tag(result.status)} <span class="muted">${esc(result.model)} · ${fmt(result.seconds)} 秒 · ${fmt(result.tokens)} Tokens</span><button class="text-button" id="open-trial-history">查看试跑记录 ↗</button></div>` + resultView(result);
+        $("#trial-result").innerHTML = `<div class="trial-result-heading">${tag(result.status)} <span class="muted">${esc(result.model_attempts === 0 ? "本地计算，未调用模型" : result.model)}${result.model_attempts ? ` · 请求 ${fmt(result.model_attempts)} 次，收到 ${fmt(result.model_calls)} 次响应` : ""} · ${fmt(result.seconds)} 秒 · ${fmt(result.tokens)} Tokens</span><button class="text-button" id="open-trial-history">查看试跑记录 ↗</button></div>` + resultView(result);
         renderAnswerMath($("#trial-result"));
         click("#open-trial-history", async () => { courseTab="trials"; await renderCourse(); });
       }

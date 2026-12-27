@@ -436,8 +436,20 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
     record['verification'] = dict(status='未核验', evidence={}, missing=[])
     steps=record['steps']
     usage=[]
+    route = dict(mode='online' if live else 'offline', path='input', requests=[])
+    record['routing'] = route
     def llm(msg):
-        value,n=ask(msg);usage.append(n);return value
+        phase = 'plan' if msg[0]['content'] == SCHEMA else 'answer'
+        event = dict(phase=phase, outcome='started')
+        route['requests'].append(event)
+        try:
+            value, n = ask(msg)
+        except Exception as exc:
+            event.update(outcome='failed', error_type=type(exc).__name__)
+            raise
+        event.update(outcome='received', tokens=n)
+        usage.append(n)
+        return value
     try:
         available=select_tables(q,folder,allowed,live)
         if tag.startswith('V4_') and not live:raise ValueError('V4 题库试跑需要模型，离线仅提供自由试算')
@@ -446,6 +458,8 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
         if not direct and not live and sum(name in q for name in available)>1:
             raise ValueError('离线规则不支持多表，请切换模型')
         sequence = serial_mean(q) if not available else None
+        route['path'] = ('local_sequence' if sequence else 'local_plan' if direct
+                         else 'model_plan' if live else 'offline_rules')
         conversion = semilog_conversion(q) if not available else None
         if live:
             if conversion:
@@ -475,6 +489,7 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
                     raw=llm(msgs)
                     plan=json.loads(raw.strip().removeprefix('```json').removesuffix('```'))
                     if plan.get('text') and not available:
+                        route['path'] = 'model_text'
                         if conversion and '应直接写' in q:
                             record['reply'] = calculation
                             record['verification'].update(status='已核验', evidence={'换算':'comparisons.0.exact_pct', '近似':'comparisons.0.linear_pct'})
@@ -482,7 +497,10 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
                             record['reply'] = str(plan['text'])
                         break
                     calls=plan.get('calls',[])
-                else:calls=offline(q,available)
+                else:
+                    if not available:
+                        raise ValueError('离线规则未覆盖该无附件问题，未调用模型。可改用在线模式。')
+                    calls=offline(q,available)
                 if not isinstance(calls,list) or not 1<=len(calls)<=5:raise ValueError('需要 1 到 5 个工具调用')
                 record['checks']=validate(q,calls,catalog)
                 fits=[]
@@ -499,6 +517,11 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
                 if direct:
                     record['reply'], evidence = exact_answer(q, fits, contrasts)
                     record['verification'].update(status='已核验', evidence=evidence)
+                    break
+                causal = collider_answer(q, fits, display_digits(q, 2))
+                if causal:
+                    record['reply'], sources = causal
+                    record['verification'].update(status='已核验', evidence=sources)
                     break
                 if index_endpoints(q):
                     call, result = next(pair for pair in fits if pair[0]['op'] == 'series')
@@ -532,11 +555,7 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
                     if calculated:
                         record['verification'].update(status='待核验', missing=['复合问题需补充解释'])
                     record['reply']='离线计算 · 未调用模型\n'+'\n\n'.join(answers)
-                causal = collider_answer(q, fits, display_digits(q, 2))
-                if causal:
-                    record['reply'], sources = causal
-                    record['verification'].update(status='已核验', evidence=sources)
-                elif '对撞点' in q:
+                if '对撞点' in q:
                     record['reply'] = '缺少明确的估计目标或真值，无法核验具体因果关系。'
                     record['verification'].update(status='待核验', missing=['缺少明确的估计目标或真值，无法核验因果解释'])
                 break
@@ -553,6 +572,8 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
             record['errors'].append(dict(attempt=0,error=str(ex),plan='',partial=[]))
         record['verification'].update(status='未通过', missing=[str(ex)])
         record['reply']='运行失败 · '+str(ex)
+    # Keep historical model_calls semantics: received replies, distinct from attempted requests.
+    record['model_attempts'] = len(route['requests'])
     record['model_calls'] = len(usage)
     record['usage'] = usage
     if usage and all(n is not None for n in usage):record['tokens']=sum(usage)

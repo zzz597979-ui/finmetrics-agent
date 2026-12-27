@@ -1,71 +1,11 @@
 """Deterministic plans for explicit operations. Ambiguous requests use the normal planner."""
+import math
 import re
 from collections import Counter
 from itertools import product
 
-from checks import explicit_exclusion, linear_formula, series_fields
-
-
-def fields_in(text, fields):
-    words = re.findall(r'[A-Za-z_][A-Za-z0-9_]*', text)
-    return list(dict.fromkeys(w for w in words if w in fields))
-
-
-def join_plan(q, catalog):
-    if len(catalog) != 2 or not re.search(r'连接|联结|合并|join|merge', q, re.I):
-        return None
-    names = list(catalog)
-    common = set(catalog[names[0]]['fields']) & set(catalog[names[1]]['fields'])
-    if not common:
-        return None
-    # Resolve table aliases from the data dictionary, keeping the longest match.
-    aliases = {name: name for name in names}
-    for name in names:
-        fields = catalog[name]['fields']
-        if isinstance(fields, dict):
-            for field in fields.keys() - common:
-                label = re.match(r'(.+?)(?:同比|指数|价格|增长率)', fields[field])
-                if label:
-                    aliases[label[1] + '表'] = name
-    left, right = names
-    named_left = set()
-    named_right = set()
-    for alias, name in aliases.items():
-        for side, matches in [('左', named_left), ('右', named_right)]:
-            role = side + r'(?:表|侧|边)'
-            if (re.search(re.escape(alias) + r'\s*(?:作为|为|作|是|放在|当作|在)?\s*' + role, q)
-                    or re.search(role + r'\s*(?:为|是|用|选|[:：])?\s*' + re.escape(alias), q)):
-                matches.add(name)
-    if len(named_left) > 1 or len(named_right) > 1 or named_left & named_right:
-        raise ValueError('左右表指定冲突')
-    if named_left or named_right:
-        left = next(iter(named_left or (set(names) - named_right)))
-        right = next(n for n in names if n != left)
-    keys = fields_in(q, common)
-    if isinstance(catalog[left]['fields'], dict):
-        for field, desc in catalog[left]['fields'].items():
-            if field in common and desc in q and field not in keys:
-                keys.append(field)
-    if not keys:
-        return None
-    base = dict(op='audit', file=left, right=right)
-    if re.search(r'内连接|内联结|inner\s*join', q, re.I) and len(keys) > 1 and re.search(r'差|比较|对比', q):
-        if not re.search(r'不去重|保留原|原始行|不删|所有记录', q):
-            return None
-        return [dict(base, keys=keys[:1]), dict(base, keys=keys)]
-    if not re.search(r'左连接|左联结|left\s*join', q, re.I):
-        return None
-    if not re.search(r'去重|重复行|重复记录', q) or re.search(r'不去重|不删除|保留重复', q):
-        return None
-    if not re.search(r'整行|完全相同|完全重复|全行|所有字段|逐行|完全一致', q):
-        return None
-    if re.search(r'左表(?:整行)?去重|左表[^，。；]*?删除[^，。；]*?重复', q):
-        return None
-    if '右表' not in q and right not in q:
-        return None
-    if re.search(r'左表|右表|左侧|右侧', q) and not (named_left or named_right):
-        return None
-    return [dict(base, keys=keys, dedup=True)]
+from checks import explicit_exclusion, linear_formula
+from data_plans import compound_request, data_plan, fields_in
 
 
 def panel_plan(q, name, fields):
@@ -199,20 +139,44 @@ def regression_plan(q, name, fields):
     return None
 
 
+def dimension_answer(q, call, result):
+    keys = call['keys']
+    joint = result['joint']
+    n, count = joint['rows'], joint['unique']
+    missing = result['n'] - n
+    counts = [joint['marginal'][k] for k in keys]
+    lines = ['各列非缺失的不同取值数为 ' + '，'.join(f'{k} {v}' for k, v in zip(keys, counts)) + '。',
+             f"全表缺失单元格 {sum(result['missing'].values())} 个，实际 {result['n']} 行，"
+             f"键列完整 {n} 行，去重后有 {count} 个不同组合。"]
+    if '一一对应' in q:
+        lines.append('仅凭两列取值数相等不能断言一一对应。去重配对数须同时等于两列各自的不同值数，'
+                     '即按任一列分组，另一列都恰有一个取值。')
+        if n:
+            a, b = joint['counts'].values()
+            verdict = '满足' if a == b == count else '不满足'
+            lines.append(f'完整记录中两列分别有 {a}、{b} 个取值，{count} 个配对，{verdict}取值级一一对应。')
+    else:
+        total = math.prod(counts)
+        factors = ' × '.join(map(str, counts))
+        lines.append(f'按各列已观测的非缺失取值，理论组合数 {factors} = {total}。'
+                     '只比较行数可能漏掉重复与缺组相抵，还须检查联合键唯一性。')
+        unique = '唯一' if n == count else '有重复'
+        coverage = '组合齐全' if total == count and total else f'缺少 {total-count} 种组合'
+        if total:
+            lines.append(f'完整记录的联合键{unique}，重复的额外行有 {n-count} 行，{coverage}。')
+        else:
+            lines.append('存在全空维度，无法确定组合范围。')
+    if missing:
+        lines.append(f'另有 {missing} 行键值缺失，未参与联合核验，无法据此确认全表。')
+    return '\n'.join(lines)
+
+
 def exact_plan(q, catalog):
-    if len(catalog) == 2:
-        return join_plan(q, catalog)
-    if len(catalog) != 1:
-        return None
+    required = data_plan(q, catalog)
+    if required or len(catalog) != 1:
+        return required
     name, meta = next(iter(catalog.items()))
     fields = meta['fields']
-    if re.search(r'共同交易日|对齐|最低的交易日|最差交易日', q) and re.search(r'相关|最低|最差', q):
-        try:
-            group, cols = series_fields(meta)
-        except ValueError:
-            return None
-        if len(cols) == 3 and cols[2] in q:
-            return [dict(op='series', file=name, by=[group], cols=cols)]
     return regression_plan(q, name, fields) or panel_plan(q, name, fields) or coverage_plan(q, name, fields)
 
 
@@ -301,6 +265,28 @@ def regression_answer(q, fits, digits):
 
 def series_answer(q, result, digits):
     groups = result['groups']
+    if compound_request(q):
+        if len(groups) > 1 and not re.search('各指数|分别|每个|各组', q):
+            raise ValueError('有多个序列，请明确指定代码或分组范围')
+        lines = []
+        percent = bool(re.search(r'百分|[%％]', q))
+        def fmt(value):
+            return f'{value*100:.{digits}f}%' if percent else f'{value:.{digits}f}'
+        for code, v in groups.items():
+            if v['returns'] != v['n']:
+                raise ValueError(f"{code} 有 {v['n']-v['returns']} 期收益缺失，无法计算全期连乘")
+            lines.append(f"{code} 按日期升序，{v['start']} 至 {v['end']} 共 {v['n']} 期，"
+                         f"∏(1+r) − 1 = {fmt(v['compound'])}。")
+            if re.search('首尾|首末|收盘比|持有', q):
+                if v['n'] < 2:
+                    raise ValueError('首尾比较至少需要两期')
+                lines.append(f"末收盘 {v['last']:.12g} / 首收盘 {v['first']:.12g} − 1 = {fmt(v['simple'])}，"
+                             f"仅跨 {v['adjacent_returns']} 个区间。按相邻收盘口径，全期连乘还包括"
+                             f"首行收益 {v['first_return']:.8g}，其基期在切片外。"
+                             f"去掉首行后连乘为 {fmt(v['after_first'])}。")
+                if fmt(v['after_first']) != fmt(v['simple']):
+                    lines.append('去掉首行后仍有差异，需核对收益定义、精度与数据缺口。')
+        return '\n'.join(lines)
     if len(groups) != 2:
         raise ValueError('需要恰好两个序列')
     a, b = groups
@@ -310,7 +296,11 @@ def series_answer(q, result, digits):
             raise ValueError('共同样本不足或收益为常数')
         return (f"按 {result['fields']['date']} 对齐 {a} 和 {b}，共同非缺失交易日 {result['common']} 天，"
                 f"日收益 Pearson 相关系数 {value:.{digits}f}。")
-    lines = [f"{k} 按交易日核对 {v['returns']} 个有效日收益，最低值 {v['minimum']:.{digits}f}，日期 {v['worst']}。"
-             for k, v in groups.items()]
-    lines.append('最低值出现在同一天。' if groups[a]['worst'] == groups[b]['worst'] else '最低值出现在不同日期。')
+    if any(not v['returns'] for v in groups.values()):
+        raise ValueError('缺少有效日收益，无法比较最低日期')
+    lines = [f"{k} 按交易日核对 {v['returns']} 个有效日收益，最低值 {v['minimum']:.{digits}f}，"
+             f"日期 {'、'.join(v['worst_dates'])}。" for k, v in groups.items()]
+    common = set(groups[a]['worst_dates']) & set(groups[b]['worst_dates'])
+    lines.append('最低值出现在同一天，共同日期为 ' + '、'.join(sorted(common)) + '。' if common
+                 else '最低值出现在不同日期。')
     return '\n'.join(lines)

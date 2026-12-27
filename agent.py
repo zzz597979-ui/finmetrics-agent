@@ -1,6 +1,6 @@
-from checks import endpoint_codes, index_endpoints, validate, grouped_total, explicit_exclusion, adjacent_returns_request, sample_scope
-from answer_checks import collider_answer, nested_comparison, nested_answer
-from task_plans import exact_plan, join_answer, group_answer, regression_answer, series_answer
+from checks import compound_request, endpoint_codes, index_endpoints, validate, grouped_total, explicit_exclusion, adjacent_returns_request, sample_scope
+from answer_checks import serial_mean, serial_mean_answer, collider_answer, nested_comparison, nested_answer
+from task_plans import dimension_answer, exact_plan, join_answer, group_answer, regression_answer, series_answer
 from course_v4 import execute, dictionary, EXTRA
 import math,json,os,re,time,urllib.request,uuid
 from metrics import ROOT,tables,load,fit
@@ -122,7 +122,7 @@ def summarize(call,r,question=''):
         lines=['每个指数按交易日排序，利用切片内相邻两个收盘价计算简单收益。']
         for code, stats in r['groups'].items():
             lines.append(f"{code}：{stats['n']} 个收盘价，相邻收益 {stats['adjacent_returns']} 条，原表 Retindex 非缺失 {stats['returns']} 条。")
-        lines.append('切片内第一天没有前一交易日收盘价，因此相邻计算少一条；原表首日收益可能使用切片外的前一收盘价。')
+        lines.append('切片内第一天没有前一交易日收盘价，相邻计算至多得到 n−1 条。原表首日收益可能使用切片外的前一收盘价。')
         return '\n'.join(lines)
     if call['op']=='schema':
         field=re.search(r'检查是否有名为\s*`?([A-Za-z_]\w*)`?',question,flags=re.ASCII)
@@ -405,9 +405,20 @@ def exact_answer(q, fits, contrasts):
     if call.get('right'):
         return join_answer(q, fits), {'连接':'inner / left_join', '行数':'left.rows / right.rows / right_used'}
     if call['op'] == 'audit':
+        if call.get('keys') and not call.get('by'):
+            return dimension_answer(q, call, result), {'取值数':'joint.marginal', '联合键':'joint', '缺失':'missing'}
         return group_answer(q, call, result, digits), {'分组统计':'groups'}
     if call['op'] == 'series':
-        return series_answer(q, result, digits), {'交易日':'groups', '相关性':'common / corr'}
+        if adjacent_returns_request(q):
+            return summarize(call, result, q), {'相邻收益':'groups.*.adjacent_returns', '原表收益':'groups.*.returns'}
+        if compound_request(q):
+            evidence = {'连乘':'groups.*.compound', '期数':'groups.*.returns',
+                        '窗口':'groups.*.first_key/last_key/first_return/after_first/simple'}
+        elif '相关' in q:
+            evidence = {'共同样本':'common', '相关性':'corr'}
+        else:
+            evidence = {'最低收益':'groups.*.minimum', '日期':'groups.*.worst_dates'}
+        return series_answer(q, result, digits), evidence
     return regression_answer(q, fits, digits), {'估计':'estimates', '样本量':'n'}
 
 
@@ -426,6 +437,7 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
         direct = exact_plan(q, catalog)
         if not direct and not live and sum(name in q for name in available)>1:
             raise ValueError('离线规则不支持多表，请切换模型')
+        sequence = serial_mean(q) if not available else None
         conversion = semilog_conversion(q) if not available else None
         if live:
             if conversion:
@@ -443,6 +455,12 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
             initial=len(steps)
             raw=''
             try:
+                if sequence:
+                    record['comparisons'] = [sequence]
+                    record['reply'] = serial_mean_answer(sequence, display_digits(q, 6))
+                    record['verification'].update(status='已核验', evidence={
+                        '序列':'comparisons.0.values', '均值':'comparisons.0.mean', '推断':'均值方差的跨期协方差分解'})
+                    break
                 if direct:
                     calls = direct
                 elif live:
@@ -481,7 +499,10 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
                 elif semilog_term(q):
                     record['verification'].update(status='已核验', evidence={'百分比':'comparisons.0.short_pct/long_pct', '比值':'comparisons.0.ratio'})
                     calculated = summarize_comparisons(q, contrasts)
-                if calculated and not explanation and len(fits) <= (2 if contrasts else 1):
+                # An extra audit used by the planner does not itself request a prose explanation.
+                redundant_audit = index_endpoints(q) and '交易日数' in q and all(
+                    c['op'] in ('series', 'audit') for c, _ in fits)
+                if calculated and not explanation and (redundant_audit or len(fits) <= (2 if contrasts else 1)):
                     record['reply'] = calculated
                 elif calculated and live:
                     prompt = answer_payload(q, fits, contrasts) + '\n已核算：' + calculated

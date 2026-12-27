@@ -1,6 +1,39 @@
-"""Rebuild supported causal claims from the question and the actual fit."""
+"""Compute supported contrasts and bound interpretations to the available evidence."""
 import math
 import re
+
+
+def serial_mean(question):
+    """Recognize an explicit sequence with an equal-weight mean and independent-SE question."""
+    if not (re.search('自相关|序列相关', question) and '独立' in question and '标准误' in question
+            and re.search('均值|平均值', question)):
+        return None
+    if re.search(r'加权|百分|%|％|置信区间|计算标准误|估计标准误|检验统计量|正自相关|负自相关|协方差为', question):
+        return None
+    number = r'[+\-−]?(?:\d+(?:\.\d+)?|\.\d+)'
+    sequences = list(re.finditer(
+        r'(?:(\d+|[一二三四五六七八九十])期(?:分别)?)?(?:为|是|[:：])\s*(' +
+        number + r'(?:\s*[、,，]\s*' + number + r')+)\s*(?=[。；，,？]|$)', question))
+    if len(sequences) != 1:
+        return None
+    seq = sequences[0]
+    values = [float(x.replace('−', '-')) for x in re.findall(number, seq[2])]
+    if seq[1]:
+        expected = int(seq[1]) if seq[1].isdigit() else '一二三四五六七八九十'.index(seq[1]) + 1
+        if expected != len(values):
+            raise ValueError('题中期数与列出的数值数量不符')
+    mean = math.fsum(values) / len(values)
+    return dict(values=values, periods=len(values), mean=mean)
+
+
+def serial_mean_answer(item, digits):
+    values = ' + '.join(f'({v})' if v < 0 else str(v) for v in item['values'])
+    mean = f"{item['mean']:.{digits}f}"
+    return (f"时间均值 = ({values}) / {item['periods']} = {mean}。"
+            "均值方差为 [Σ Var(bₜ) + 2Σ_{s<t} Cov(bₛ,bₜ)] / T²。"
+            "按各期独立计算标准误会漏掉跨期协方差，可能使显著性判断失真。"
+            "协方差总和为正时会低估标准误，为负时会高估，总和为零时该项抵消。"
+            "仅知存在自相关，不能确定方向。")
 
 
 def nested_comparison(question, fits):

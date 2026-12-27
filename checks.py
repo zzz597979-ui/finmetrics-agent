@@ -1,5 +1,7 @@
 import re
 
+from data_plans import adjacent_returns_request, compound_request, data_plan, endpoint_codes, series_fields
+
 def grouped_total(q):
     """Identify the explicit '按字段汇总数值字段' request without inferring other operations."""
     match=re.search(r'按\s*`?([A-Za-z_]\w*)`?\s*(?:分组\s*)?(?:汇总|求和|求合计)\s*`?([A-Za-z_]\w*)`?',q,flags=re.ASCII)
@@ -14,38 +16,21 @@ def explicit_exclusion(q):
 
 
 def index_endpoints(q):
-    return bool('相邻收盘' not in q and '连乘' not in q and
+    return bool('相邻收盘' not in q and not compound_request(q) and
             re.search(r'收盘|价格|点数|收市|区间收益', q) and
             re.search(r'首个交易日|首日|末日|首尾|起止|期初|期末|最后一个交易日|第一个交易日|区间收益', q))
 
 
-def series_fields(meta):
-    fields = meta.get('fields', {})
-    if not isinstance(fields, dict):
-        raise ValueError('缺少字段角色说明，请提供代码、日期和收盘列的字典')
-    roles = []
-    for role, pattern in [('代码', '代码|标识|证券编号|分组键'), ('日期', '日期|交易日|交易时间|时间戳'),
-                          ('收盘', '收盘|收市'), ('日收益', '日回报|日收益')]:
-        names = [name for name, description in fields.items() if re.search(pattern, description)
-                 and (role != '收盘' or not re.search('收益|回报|涨跌', description))]
-        if len(names) > 1 or (not names and role != '日收益'):
-            raise ValueError(f'字段字典缺少唯一的{role}列')
-        roles.extend(names)
-    return roles[0], roles[1:]
-
-
-def endpoint_codes(q, meta, group):
-    description = meta['fields'][group]
-    codes = set(re.findall(r'(?<![a-zA-Z\d])\d{3,}(?!\d)', q))
-    for code, label in re.findall(r'(\d+)([^、，,）)]+)', description):
-        if label in q:
-            codes.difference_update(re.findall(r'\d+', label))
-            codes.add(code)
-    return codes
-
-
-def adjacent_returns_request(q):
-    return '相邻收盘' in q and 'Retindex' in q and '非缺失' in q
+def covers_data_operation(call, spec):
+    if any(call.get(k) != spec.get(k) for k in ('file', 'right', 'op')):
+        return False
+    if sample_scope(call) != sample_scope(spec):
+        return False
+    if spec['op'] == 'series':
+        return call.get('by') == spec['by'] and call.get('cols') == spec['cols']
+    # Extra summaries do not invalidate the joint-key evidence returned by audit.
+    return (set(call.get('keys', [])) == set(spec['keys'])
+            and bool(call.get('dedup')) == bool(spec.get('dedup')))
 
 
 def sample_scope(call):
@@ -84,6 +69,11 @@ def validate(q, calls, catalog=None):
         require(any(c['op']=='audit' and c.get('by')==[by] and value in c.get('cols',[])
                     and ('全表' not in q or not (c.get('where') or c.get('exclude'))) for c in calls),
                 f'按 {by} 分组汇总 {value}，使用 audit，by=["{by}"], cols=["{value}"]；全表合计不得筛除记录')
+    if catalog:
+        # Reject summaries that lack the rows, grouping or second table needed by the question.
+        for spec in data_plan(q, catalog) or []:
+            require(any(covers_data_operation(c, spec) for c in calls),
+                    f'核对必需操作、字段和样本范围 {spec}')
     if index_endpoints(q):
         require(not re.search(r'20\d{2}[-/年]\d{1,2}.*(?:至|到|—|~|～).*20\d{2}', q),
                 '指定日期区间需要先提供对应切片，不能直接使用全表')
@@ -106,7 +96,7 @@ def validate(q, calls, catalog=None):
         elif filters:
             require(filters == {group: next(iter(codes))}, '使用指定代码，保留全时段')
         require(not call.get('exclude'), '保留完整日期窗口')
-    if adjacent_returns_request(q):
+    if adjacent_returns_request(q) and not catalog:
         require(any(c.get('op')=='series' and c.get('by')==['Indexcd']
                     and c.get('cols')==['Trddt','Clsindex','Retindex'] and not any(sample_scope(c))
                     for c in calls),'使用 series，by=["Indexcd"]，cols=["Trddt","Clsindex","Retindex"]，不筛除样本；分别读取 adjacent_returns 和 returns')

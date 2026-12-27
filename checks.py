@@ -30,7 +30,7 @@ def covers_data_operation(call, spec):
         return (call.get('by') == spec['by'] and call.get('cols') == spec['cols']
                 and call.get('annual_days', 252) == spec.get('annual_days', 252))
     if spec.get('detail'):
-        return all(call.get(k) == spec.get(k) for k in ('keys','by','cols','detail'))
+        return all(call.get(k) == spec.get(k) for k in ('keys','by','cols','detail','label'))
     # Extra summaries do not invalidate the joint-key evidence returned by audit.
     return (set(call.get('keys', [])) == set(spec['keys'])
             and bool(call.get('dedup')) == bool(spec.get('dedup')))

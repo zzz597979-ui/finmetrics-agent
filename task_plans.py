@@ -141,6 +141,30 @@ def regression_plan(q, name, fields):
 
 def audit_answer(q, call, result, digits):
     detail = call['detail']
+    if detail in ('unit_mean','share'):
+        cols = call['cols']
+        if any(result['missing'][k] for k in cols + call.get('by', [])):
+            raise ValueError('计算合计比值前须明确缺失值处理方式')
+        totals = result['summary']
+        amount = totals[cols[0]]['total']
+        if detail == 'unit_mean':
+            count = totals[cols[1]]['total']
+            if count <= 0 or totals[cols[1]]['min'] <= 0:
+                raise ValueError('数量必须为正，请先核对零销量或退货记录')
+            text = (f"全表 {result['n']} 行，总销量 {count:.12g}，总收入 {amount:.12g}。"
+                    f"每件均价 = {amount:.12g} / {count:.12g} = {amount/count:.{digits}f}。"
+                    "各行单价按销量加权。各行等权忽略销量差异，通常无法代表每件平均成交价格。")
+            return text, {'分子':f'summary.{cols[0]}.total','分母':f'summary.{cols[1]}.total'}
+        label = call['label']
+        if label not in result['groups'] or amount == 0:
+            raise ValueError('指定组不存在或全表总额为零')
+        part = result['groups'][label][cols[0]]['total']
+        pct = re.search(r'百分数\s*保留\s*(\d+)\s*位', q)
+        places = min(int(pct[1]),12) if pct else digits
+        return (f"按 {call['by'][0]} 分组，{label} 的 {cols[0]} 合计 {part:.{digits}f}，"
+                f"全表合计 {amount:.12g}。用未舍入金额计算占比，"
+                f"{part:.12g} / {amount:.12g} × 100% = {100*part/amount:.{places}f}%。"), {
+                    '分子':f'groups.{label}.{cols[0]}.total', '分母':f'summary.{cols[0]}.total'}
     if detail == 'missing':
         key, col = call['by'][0], call['cols'][0]
         count, n = result['missing'][col], result['n']

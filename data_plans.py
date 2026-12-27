@@ -143,6 +143,16 @@ def audit_request(q, name, fields):
     if re.search('筛选|剔除|排除|仅保留|删除|加权|回归|相关系数', text):
         return None
     mentioned = fields_in(text, fields)
+    if isinstance(fields, dict) and not re.search('分组|各地区|逐月|各月|分别|限定|仅计算|只计算', text):
+        money = [k for k, label in fields.items() if re.fullmatch('收入金额|销售额|销售收入|成交金额', label)]
+        quantity = [k for k, label in fields.items() if re.fullmatch('销售件数|销量|销售数量|成交数量', label)]
+        product = [k for k, label in fields.items() if re.fullmatch('产品|品种|商品|型号', label)]
+        if len(money) == len(quantity) == 1 and re.search(r'总(?:收入|销售额|金额)\s*(?:除以|÷|/)\s*总(?:销量|件数|数量)', text):
+            return dict(op='audit', file=name, cols=[money[0],quantity[0]], detail='unit_mean')
+        label = re.search(r'(?<![A-Za-z0-9_-])([A-Za-z0-9_-]+款)的?\s*([A-Za-z_]\w*)', text, re.ASCII)
+        if (label and len(product) == 1 and money == [label[2]] and '合计' in text
+                and re.search('占全部收入|占总收入|占总销售额', text) and len(re.findall('款',text)) == 1):
+            return dict(op='audit', file=name, by=product, cols=money, detail='share', label=label[1])
     if len(mentioned) == 2 and '缺失' in text and re.search(r'比例|占比|占全表', text):
         by = re.search(r'按\s*([A-Za-z_]\w*)', text, re.ASCII)
         if by and by[1] in mentioned:

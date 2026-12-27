@@ -49,6 +49,23 @@ class StatisticsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'未能对应'):
             self.calculate(q,df)
 
+    def test_sales_ratios_use_different_denominators(self):
+        meta = {'item':'品种','amount':'成交金额','qty':'成交数量'}
+        df = pd.DataFrame({'item':['K款','L款','K款'],'amount':[2.,4.,7.],'qty':[1,2,2]})
+        q = 'K款的 amount 合计和占总收入的比例，保留 1 位，百分数保留 2 位。'
+        self.assertIn('69.23%', self.calculate(q,df,meta))
+        self.assertIn('2.60', self.calculate('总金额除以总件数，保留 2 位',df,meta))
+        df.at[1,'qty'] = 0
+        with self.assertRaisesRegex(ValueError,'数量必须为正'):
+            self.calculate('总收入除以总销量',df,meta)
+
+    def test_risk_wording_is_distinct_from_request_to_calculate(self):
+        from answer_checks import serial_mean
+        q = '系数两期为 0.3、0.7。求均值，若自相关，按独立假设计算标准误有何风险？'
+        self.assertEqual(serial_mean(q)['mean'], .5)
+        self.assertIsNone(serial_mean(q.replace('有何风险？','的数值。')))
+        self.assertIsNone(serial_mean(q+'另请计算标准误。'))
+
     def test_alternate_annualization_and_code(self):
         meta = {'symbol':'证券代码(010甲、030乙)','day':'日期','px':'收盘价','ret':'日收益'}
         df = pd.DataFrame({'symbol':['010','030','030'],'day':['2024-02-01','2024-02-02','2024-02-01'],

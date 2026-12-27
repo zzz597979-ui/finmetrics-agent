@@ -8,7 +8,10 @@ def serial_mean(question):
     if not (re.search('自相关|序列相关', question) and '独立' in question and '标准误' in question
             and re.search('均值|平均值', question)):
         return None
-    if re.search(r'加权|百分|%|％|置信区间|计算标准误|估计标准误|检验统计量|正自相关|负自相关|协方差为', question):
+    # A risk question may describe calculating an SE without asking for its value.
+    intent = re.sub(r'(?:计算|估计)(?:均值的?)?标准误(?=(?:时|会|可能|有|的)*(?:有何|什么|哪些|何种)?(?:风险|问题|后果))',
+                    '标准误', question)
+    if re.search(r'加权|百分|%|％|置信区间|(?:求|计算|估计|给出|报告)(?:均值的?)?标准误|标准误(?:为多少|是多少)|检验统计量|正自相关|负自相关|协方差为', intent):
         return None
     number = r'[+\-−]?(?:\d+(?:\.\d+)?|\.\d+)'
     sequences = list(re.finditer(

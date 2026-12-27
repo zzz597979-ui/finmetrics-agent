@@ -374,6 +374,11 @@ class ResearchTests(unittest.TestCase):
                 self.assertEqual(result['status'],'完成',result)
                 self.assertEqual(json.loads(result['steps'][0]['code'])['op'],'audit')
             result=w.turn(cid,{'question':BANK['Q6']['question']})['turns'][-1]['result']
+            self.assertEqual(result['status'],'完成',result)
+            self.assertIn('139633.0',result['reply'])
+            self.assertIn('38.40%',result['reply'])
+            self.assertEqual(json.loads(result['steps'][0]['code'])['by'],['product'])
+            result=w.turn(cid,{'question':'分别计算各 region 每个 product 的 revenue 合计及占全区比例'})['turns'][-1]['result']
             self.assertEqual(result['status'],'运行失败')
             self.assertIn('切换 DeepSeek',result['reply'])
             self.assertFalse(result['steps'])

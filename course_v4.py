@@ -72,6 +72,9 @@ def execute(paths, call):
     if op == "series":
         if len(cols) not in (2, 3) or len(by) != 1 or len(set(by + cols)) != len(cols) + 1:
             raise ValueError("需要代码、日期、收盘及可选日收益列")
+        annual_days = call.get('annual_days', 252)
+        if type(annual_days) is not int or not 0 < annual_days <= 100000:
+            raise ValueError('无效的年化期数')
         group, = by
         dt, price = cols[:2]
         frame = frame.copy()
@@ -122,15 +125,32 @@ def execute(paths, call):
                                  first_return=float(values.iloc[0]),
                                  after_first=float((1 + values.iloc[1:]).prod() - 1))
                 if len(values) >= 2:
-                    stats.update(std=float(values.std()), annual=float(values.std()*np.sqrt(252)),
+                    stats.update(std=float(values.std()), annual=float(values.std()*np.sqrt(annual_days)),
                                  se=float(values.sem()))
         result = dict(groups=out, fields=dict(group=group, date=dt, price=price))
         if len(cols) == 3:
             wide = frame.pivot(index=dt, columns=group, values=cols[2]).dropna()
             corr = wide.corr()
-            result.update(common=len(wide), corr=corr.astype(object).where(corr.notna(), None).to_dict())
+            common_dates = int(frame.groupby(dt)[group].nunique().eq(len(out)).sum())
+            result.update(common_dates=common_dates, common=len(wide), corr=corr.astype(object).where(corr.notna(), None).to_dict())
         return result
     result = {"n": len(frame), "missing": frame.isna().sum().to_dict()}
+    if call.get("detail") == "means":
+        pair = frame[cols].dropna()
+        if len(pair) == 0 or (pair[cols[0]] <= 0).any():
+            raise ValueError('需要成对非缺失的正数及对应自然对数')
+        restored = np.exp(pair[cols[1]])
+        if not np.isfinite(restored).all():
+            raise ValueError('对数还原值超出计算范围')
+        error = float((restored - pair[cols[0]]).abs().max())
+        # Check whether rounding the recovered levels reproduces the stored values.
+        scale = next((d for d in range(9) if (pair[cols[0]].round(d) == pair[cols[0]]).all()), None)
+        match = np.allclose(restored, pair[cols[0]], rtol=1e-6, atol=1e-10)
+        if scale is not None:
+            match = match or (restored.round(scale) == pair[cols[0]]).all()
+        result['paired'] = dict(n=len(pair), arithmetic=float(pair[cols[0]].mean()),
+                                compatible=bool(match), max_error=error,
+                                log_mean=float(pair[cols[1]].mean()), geometric=float(np.exp(pair[cols[1]].mean())))
     if keys:
         def inspect(df):
             return dict(rows=len(df), unique=len(df.drop_duplicates(keys)),
@@ -141,6 +161,11 @@ def execute(paths, call):
             result["joint"] = dict(rows=len(complete), unique=len(complete.drop_duplicates()),
                                    marginal={k: int(frame[k].nunique()) for k in keys},
                                    counts={k: int(complete[k].nunique()) for k in keys})
+            if call.get("detail") == "panel":
+                counts = complete.groupby(keys[0])[keys[1]].nunique()
+                if counts.empty:
+                    raise ValueError('没有完整的面板键')
+                result['joint'].update(min_periods=int(counts.min()), max_periods=int(counts.max()))
         if call.get("right"):
             right = load(paths[call["right"]])
             result["right"] = inspect(right)

@@ -1105,7 +1105,7 @@ async function selectTask(qid) {
   });
   click("#trial", async () => {
     const model = $("#trial-model").value;
-    if (!model) throw Error("完整 V4 试跑需要已配置的模型");
+    if (!model) throw Error("完整试跑需要已配置的模型");
     if (
       !confirm(
         "仅发送本题题干、允许附件的字段说明及计算结果，可能产生 API 费用。确认试跑？",

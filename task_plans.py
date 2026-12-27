@@ -5,7 +5,7 @@ from collections import Counter
 from itertools import product
 
 from checks import explicit_exclusion, linear_formula
-from data_plans import compound_request, data_plan, fields_in
+from data_plans import compound_request, data_plan, fields_in, return_statistics
 
 
 def panel_plan(q, name, fields):
@@ -139,6 +139,52 @@ def regression_plan(q, name, fields):
     return None
 
 
+def audit_answer(q, call, result, digits):
+    detail = call['detail']
+    if detail == 'missing':
+        key, col = call['by'][0], call['cols'][0]
+        count, n = result['missing'][col], result['n']
+        by = {k:v[col]['missing'] for k,v in result['groups'].items() if v[col]['missing']}
+        if sum(by.values()) != count:
+            raise ValueError('分组与全表缺失数不一致')
+        dates = '、'.join(f'{k}（{v} 条）' for k, v in sorted(by.items())) or '无'
+        reply = (f'按 {key} 定位 {col} 的缺失记录，{dates}。'
+                 f'全表占比 {count}/{n} = {100*count/n:.{digits}f}%。')
+        if re.search('填|替代|补|置为', q):
+            reply += '缺失表示取值未知，无法仅据此判断原因。直接填 0 会把未知当成实际零值，应先核查来源。'
+        return reply, {'缺失':'missing', '分组':'groups', '分母':'n'}
+    if detail == 'means':
+        a, b = call['cols']
+        p = result['paired']
+        reply = (f"按两列共同非缺失样本 n={p['n']}，{a} 算术平均为 {p['arithmetic']:.{digits}f}，"
+                 f"exp(mean({b})) = exp({p['log_mean']:.10g}) = {p['geometric']:.{digits}f}。"
+                 f"逐行还原的最大绝对差为 {p['max_error']:.5g}。")
+        if not p['compatible']:
+            raise ValueError(reply + '原值与对数列未能对应，不能直接解释为同一变量的几何平均。')
+        return reply + ("按同一变量的自然对数口径，后者为几何平均。由指数函数的凸性和 Jensen 不等式，"
+                        "未舍入时它不超过算术平均，在正值样本有差异时严格较小。"), {'同样本均值':'paired'}
+    joint = result['joint']
+    keys = call['keys']
+    complete = joint['rows'] == result['n']
+    unique = joint['unique'] == joint['rows']
+    counts = '，'.join(f'{k} 不同取值 {v} 个' for k, v in joint['marginal'].items())
+    verdict = '唯一' if unique else '不唯一'
+    reply = (f"总行数 {result['n']}，{counts}。完整键 {joint['rows']} 行，"
+             f"去重后 {joint['unique']} 组，{'、'.join(keys)} 在完整记录中联合{verdict}。")
+    if not complete:
+        reply += '存在缺失键，不能确认全表的联合唯一性。'
+    if detail == 'panel':
+        reply += (f"按 {keys[0]} 统计不同 {keys[1]} 数，最少 {joint['min_periods']} 期，"
+                  f"最多 {joint['max_periods']} 期。")
+        if unique and complete:
+            reply += ('每个个体覆盖所有观测期，属于平衡面板。'
+                      if joint['min_periods'] == joint['marginal'][keys[1]]
+                      else '存在缺期，属于非平衡面板。')
+        else:
+            reply += '需先处理缺失或重复键，无法直接认定为平衡面板。'
+    return reply, {'联合键':'joint', '行数':'n'}
+
+
 def dimension_answer(q, call, result):
     keys = call['keys']
     joint = result['joint']
@@ -265,6 +311,22 @@ def regression_answer(q, fits, digits):
 
 def series_answer(q, result, digits):
     groups = result['groups']
+    stats = return_statistics(q)
+    if stats:
+        if len(groups) > 1 and not re.search('各指数|分别|每个|各组', q):
+            raise ValueError('请明确指定代码或分组范围')
+        def display(value):
+            return f'{value*100:.{digits}f}%' if '百分' in q or '%' in q else f'{value:.{digits}f}'
+        rows = []
+        for code, item in groups.items():
+            if item['returns'] < 2 or item['returns'] != item['n']:
+                raise ValueError(f'{code} 的完整日收益样本不足，请核对缺失和窗口')
+            prefix = f"{code} 日收益 n={item['returns']}，样本标准差 s（分母 n−1）= {display(item['std'])}。"
+            if stats[0] == 'annual':
+                rows.append(prefix + f"年化波动率 s × √{stats[1]} = {display(item['annual'])}。")
+            else:
+                rows.append(prefix + f"算术均值 {display(item['mean'])}，均值标准误 s/√n = {display(item['se'])}。")
+        return '\n'.join(rows)
     if compound_request(q):
         if len(groups) > 1 and not re.search('各指数|分别|每个|各组', q):
             raise ValueError('有多个序列，请明确指定代码或分组范围')
@@ -294,7 +356,8 @@ def series_answer(q, result, digits):
         value = result['corr'][a][b]
         if value is None:
             raise ValueError('共同样本不足或收益为常数')
-        return (f"按 {result['fields']['date']} 对齐 {a} 和 {b}，共同非缺失交易日 {result['common']} 天，"
+        return (f"按 {result['fields']['date']} 对齐 {a} 和 {b}，共同交易日 {result['common_dates']} 天，"
+                f"两组均非缺失 {result['common']} 天，"
                 f"日收益 Pearson 相关系数 {value:.{digits}f}。")
     if any(not v['returns'] for v in groups.values()):
         raise ValueError('缺少有效日收益，无法比较最低日期')

@@ -124,6 +124,46 @@ def dimension_plan(q, name, fields):
     return [dict(op='audit', file=name, keys=keys, cols=keys)]
 
 
+def return_statistics(q):
+    """Only accept an explicit annualization factor or a stated mean-SE calculation."""
+    if re.search('加权|滚动|对数收益|总体标准差|最大|最低|最高|相关系数|首尾|连乘|中位数|置信区间', q):
+        return None
+    annual = re.search(r'(\d+)\s*(?:个)?(?:交易)?日\s*年化', q)
+    if annual and '标准差' in q and '标准误' not in q:
+        if int(annual[1]) <= 0:
+            raise ValueError('每年交易日数须为正')
+        return 'annual', int(annual[1])
+    if '均值' in q and '标准误' in q and re.search(r'独立同分布|根号|√|sqrt', q):
+        return 'mean_se', None
+    return None
+
+
+def audit_request(q, name, fields):
+    text = q.replace(name, '')
+    if re.search('筛选|剔除|排除|仅保留|删除|加权|回归|相关系数', text):
+        return None
+    mentioned = fields_in(text, fields)
+    if len(mentioned) == 2 and '缺失' in text and re.search(r'比例|占比|占全表', text):
+        by = re.search(r'按\s*([A-Za-z_]\w*)', text, re.ASCII)
+        if by and by[1] in mentioned:
+            value = next(x for x in mentioned if x != by[1])
+            return dict(op='audit', file=name, by=[by[1]], cols=[value], detail='missing')
+    if len(mentioned) >= 2 and re.search(r'联合(?:是否)?唯一|组合(?:是否)?唯一', text):
+        if '平衡' in text and len(mentioned) == 2:
+            time = [k for k in mentioned if re.search(r'year|month|period|date|time|年期|年月|日期',
+                    k + ' ' + (fields[k] if isinstance(fields, dict) else ''), re.I)]
+            if len(time) == 1:
+                unit = next(k for k in mentioned if k != time[0])
+                return dict(op='audit', file=name, keys=[unit,time[0]], detail='panel')
+        if '平衡' not in text and '总行数' in text:
+            return dict(op='audit', file=name, keys=mentioned, detail='keys')
+    log = re.search(r'exp\s*\(\s*mean\s*\(\s*([A-Za-z_]\w*)\s*\)\s*\)', text, re.ASCII | re.I)
+    if log and '算术' in text and len(mentioned) == 2 and log[1] in mentioned:
+        level = next(x for x in mentioned if x != log[1])
+        return dict(op='audit', file=name, cols=[level, log[1]], detail='means')
+    return None
+
+
 def data_plan(q, catalog):
     if len(catalog) == 2:
         return join_plan(q, catalog)
@@ -131,6 +171,9 @@ def data_plan(q, catalog):
         return None
     name, meta = next(iter(catalog.items()))
     fields = meta['fields']
+    audit = audit_request(q, name, fields)
+    if audit:
+        return [audit]
     dimensions = dimension_plan(q, name, fields)
     if dimensions:
         return dimensions
@@ -139,6 +182,18 @@ def data_plan(q, catalog):
         if len(cols) != 3:
             raise ValueError('请提供日收益列')
         return [dict(op='series', file=name, by=[group], cols=cols)]
+    stats = return_statistics(q)
+    if stats and isinstance(fields, dict) and any(re.search('日回报|日收益', d) for d in fields.values()):
+        group, cols = series_fields(meta)
+        if len(cols) == 3 and (cols[2] in q or re.search('日收益|日回报', q)):
+            if re.search(r'最近|筛选|剔除|排除|\d{4}[-/年]|前\s*\d+\s*(期|日|天)', q):
+                raise ValueError('请先提供所需时间窗口的切片')
+            codes = endpoint_codes(re.sub(r'\d+\s*(?:个)?(?:交易)?日\s*年化', '', q), meta, group)
+            if len(codes) > 1:
+                raise ValueError('请指定一个代码或按各组分别计算')
+            where = {group: next(iter(codes))} if codes else {}
+            return [dict(op='series', file=name, by=[group], cols=cols, where=where,
+                         annual_days=stats[1] or 252)]
     if compound_request(q):
         if re.search(r'对数收益|年化|波动率|滚动|标准差|加权', q):
             raise ValueError('请分开指定简单收益连乘与其他运算')

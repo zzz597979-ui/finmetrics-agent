@@ -264,13 +264,37 @@ class ReviewStore:
         tasks = phase_tasks(phase)
         with self.db() as db:
             rows = self._rows(db, phase)
+        return self._progress(phase, tasks, rows, anonymous)
+
+    @serialized
+    def summary(self, *, compare=False, anonymous=False):
+        # A read-only scope. Keep phase_tasks and all write operations single-batch.
+        tasks = sorted(BANK.values(), key=lambda t: int(t['qid'][1:]))
+        with self.db() as db:
+            db.execute('BEGIN')
+            rows = [r for phase in (1, 2) for r in self._rows(db, phase)]
+        progress = self._progress(0, tasks, rows, anonymous)
+        if not anonymous:
+            progress['batches'] = []
+            for phase in (1, 2):
+                part = self._progress(phase, phase_tasks(phase), [r for r in rows if r['phase']==phase], False)
+                progress['batches'].append({key: part[key] for key in
+                    ('phase', 'recorded', 'graded', 'common', 'disputes', 'reveal')})
+        if not compare:
+            return progress
+        if anonymous or not progress['reveal']:
+            return dict(**progress, modules=[], answers={})
+        return self._comparison(progress, rows, {**self.rules(1), **self.rules(2)})
+
+    def _progress(self, phase, tasks, rows, anonymous):
+        expected = len(tasks) * len(OWNERS)
         lookup = {(r['qid'], r['system']): r for r in rows}
-        reveal = len(rows) == 150 and all(self._final(r) for r in rows)
+        reveal = len(rows) == expected and all(self._final(r) for r in rows)
         systems = []
         for system, owner in OWNERS.items():
             entries = [r for r in rows if r['system'] == system]
             final = [r for r in entries if self._final(r)]
-            systems.append(dict(system=system, owner=owner, expected=50, recorded=len(entries),
+            systems.append(dict(system=system, owner=owner, expected=len(tasks), recorded=len(entries),
                                 failures=sum(json.loads(r['row'])['status'] == '运行失败' for r in entries),
                                 graded=len(final), correct=sum(r['score'] for r in final) if reveal else None))
         matrix = []
@@ -282,7 +306,7 @@ class ReviewStore:
                 if reveal:
                     cells[system]['score'] = r['score']
             graded = sum(self._final(lookup[t['qid'], s]) for s in OWNERS if (t['qid'], s) in lookup)
-            matrix.append(dict(qid=t['qid'], skill=t['skill'], module=t['module'], attached=bool(t['files']),
+            matrix.append(dict(qid=t['qid'], phase=t['phase'], skill=t['skill'], module=t['module'], attached=bool(t['files']),
                                cells=cells, graded=graded))
         queues = [self._queue(r) for r in rows]
         divergence = sum(len({c['score'] for c in item['cells'].values()}) > 1 for item in matrix) if reveal else None
@@ -290,7 +314,7 @@ class ReviewStore:
             systems = []
             matrix = [dict(qid=item['qid'], skill=item['skill'], graded=item['graded']) for item in matrix]
         return dict(phase=phase, systems=systems, matrix=matrix, reveal=reveal, divergence=divergence,
-                    missing=150-len(rows), pending_grade=queues.count('grade'),
+                    missing=expected-len(rows), pending_grade=queues.count('grade'),
                     pending_dispute=queues.count('dispute'),
                     outdated=sum(r['rule'] is not None and r['rule'] != r['current_rule'] for r in rows),
                     recorded=len(rows), graded=sum(self._final(r) for r in rows),
@@ -519,14 +543,18 @@ class ReviewStore:
         progress = self.progress(phase)
         if not progress['reveal']:
             return dict(**progress, modules=[], answers={})
-        modules = []
-        groups = {t['module'] for t in phase_tasks(phase)}
-        for label in sorted(groups) + ['附表', '无附件']:
-            rows = [r for r in progress['matrix'] if r['module'] == label or
-                    (label == '附表' and r['attached']) or (label == '无附件' and not r['attached'])]
-            modules.append(dict(label=label, total=len(rows), correct={s: sum(r['cells'][s]['score'] for r in rows) for s in OWNERS}))
         with self.db() as db:
             rows = self._rows(db, phase)
+        return self._comparison(progress, rows, self.rules(phase))
+
+    @staticmethod
+    def _comparison(progress, rows, rules):
+        modules = []
+        groups = {t['module'] for t in progress['matrix']}
+        for label in sorted(groups) + ['附表', '无附件']:
+            group = [r for r in progress['matrix'] if r['module'] == label or
+                    (label == '附表' and r['attached']) or (label == '无附件' and not r['attached'])]
+            modules.append(dict(label=label, total=len(group), correct={s: sum(r['cells'][s]['score'] for r in group) for s in OWNERS}))
         answers = {}
         for r in rows:
             answers.setdefault(r['qid'], {})[r['system']] = dict(score=r['score'], detail=json.loads(r['detail']),
@@ -550,7 +578,7 @@ class ReviewStore:
                         pass
             efficiency.append(dict(system=system, seconds_n=len(seconds), seconds_median=statistics.median(seconds) if seconds else None,
                                    tokens_n=len(tokens), tokens_median=statistics.median(tokens) if tokens else None))
-        return dict(**progress, modules=modules, answers=answers, rules=self.rules(phase),
+        return dict(**progress, modules=modules, answers=answers, rules=rules,
                     dimensions=dimensions, efficiency=efficiency)
 
     @serialized

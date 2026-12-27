@@ -57,6 +57,20 @@ class Handler(BaseHTTPRequestHandler):
                         self.end_headers();self.wfile.write(file.read_bytes());return
                 if u.path=='/api/bank':return self.reply(list(BANK.values()))
                 if u.path=='/api/task':return self.reply(resolve(parse_qs(u.query)['qid'][0]))
+                if u.path == '/api/retest/published':
+                    if not self.headers.get('X-FinMetrics-Workspace'):
+                        return self.reply({'error':'请从课程测评查看档案'},403)
+                    if reviewer:
+                        for phase in (1, 2):
+                            progress = review_store.progress(phase, anonymous=True)
+                            if progress['recorded'] and not progress['reveal']:
+                                return self.reply({'error':'本机还有未揭盲的评审批次，暂不展示复测档案。'},403)
+                    from evaluation import published
+                    query = parse_qs(u.query, keep_blank_values=True)
+                    if 'qid' in query:
+                        local = Path(os.environ.get('FIN_WORKSPACE',ROOT/'local_workspace'))
+                        return self.reply(published.evidence(query['qid'][0], local))
+                    return self.reply(published.overview())
                 if u.path in ('/api/retest/results', '/api/retest/zip', '/api/retest/csv'):
                     if reviewer or self.headers.get('X-FinMetrics-Workspace') != 'research':
                         return self.reply({'error':'请在研究工作区查看复测结果'},403)
@@ -150,6 +164,9 @@ class Handler(BaseHTTPRequestHandler):
                             return self.reply(store.view_review(phase, qid, slot, params.get('cursor')))
                         return self.reply(store.next_review(phase, qid, dispute, slot))
                     phase=int(query.get('phase',['1'])[0])
+                    if phase == 0 and u.path in ('/api/v4/progress','/api/v4/comparison'):
+                        return self.reply(store.summary(compare=u.path.endswith('/comparison'),
+                                                        anonymous=query.get('anonymous')==['1']))
                     if u.path=='/api/v4/members':return self.reply(store.members())
                     if u.path=='/api/v4/progress':return self.reply(store.progress(phase, anonymous=query.get('anonymous')==['1']))
                     if u.path=='/api/v4/rules/view':return self.reply(store.rule_view(phase, anonymous=query.get('anonymous')==['1']))

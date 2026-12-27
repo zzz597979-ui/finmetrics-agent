@@ -43,7 +43,8 @@ def fit(frame, spec):
     if missing: raise ValueError(f"找不到列 {missing}。可用字段为 {', '.join(frame.columns)}")
     if op=="describe":
         if not cols: raise ValueError("请指定统计列")
-        return {c:{**{k:(None if pd.isna(v) else v) for k,v in frame[c].describe().to_dict().items()},"missing":int(frame[c].isna().sum())} for c in cols}
+        return {c:{**{k:(None if pd.isna(v) else v) for k,v in frame[c].describe().to_dict().items()},"unique":int(frame[c].nunique()),
+                   "missing":int(frame[c].isna().sum())} for c in cols}
     if op=="corr":
         if len(cols)<2: raise ValueError("相关分析至少需要两列")
         if not all(pd.api.types.is_numeric_dtype(frame[c]) for c in cols):

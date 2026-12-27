@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from agent import dump, offline, run, summarize, comparison_values, summarize_comparisons
+from data_plans import data_plan
+from answer_checks import serial_mean
+from agent import exact_answer, dump, offline, run, summarize, comparison_values, summarize_comparisons
 from course_v4 import DICT, dictionary, execute
 from checks import validate
 from metrics import ROOT, tables, load
@@ -165,6 +167,8 @@ class Research:
                     query = question + ('\n已授权课程文件：'+', '.join(names) if names else '')
                     result = run(query, allowed=names, live=True, logdir=None)
                     result['question'] = question
+                elif not paths and serial_mean(question):
+                    result = run(question, allowed=[], live=False)
                 else:
                     if len(paths) != 1:
                         raise ValueError('离线自由分析需要一份已选数据和明确的统计方法；概念题请使用已配置的在线模型')
@@ -173,6 +177,8 @@ class Research:
                     frame = load(path)
                     cols = list(frame.columns)
                     name = path.name if data_id.startswith('course:') else next(d['name'] for d in state['datasets'] if d['id']==data_id)
+                    catalog = dictionary({name: path})
+                    required = data_plan(question, catalog)
                     previous = None
                     for t in reversed(conversation['turns']):
                         if t.get('datasets') == ids and t['result']['status']=='完成':
@@ -180,7 +186,9 @@ class Research:
                             if candidates and candidates[-1]['op']=='ols' and candidates[-1]['y']=='log_wage' and 'educ' in candidates[-1]['x']:
                                 previous = candidates[-1]
                                 break
-                    if previous and re.search(r'再加入|另加|增加|加入', question) and ('ability' in question or '能力' in question):
+                    if required:
+                        calls = required
+                    elif previous and re.search(r'再加入|另加|增加|加入', question) and ('ability' in question or '能力' in question):
                         if 'ability' not in cols or 'ability' in previous['x']:
                             raise ValueError('能力列不存在或已在基准模型中')
                         call = dict(previous, file=name, x=previous['x']+['ability'])
@@ -201,14 +209,18 @@ class Research:
                         calls = offline(question+' '+name, {name:path},strict=True)
                         if '回归' in question and not any(c['op'] in ('ols','did','raw_did') for c in calls):
                             raise ValueError('请使用明确的回归公式，例如 y ~ x1 + x2，并注明标准误类型')
-                    result['checks'] = validate(question,calls)
+                    result['checks'] = validate(question,calls,catalog)
                     replies = []
                     fits = []
                     for call in calls:
                         output = execute({name:path}, call)
                         fits.append((call,output))
                         result['steps'].append(dict(code=dump(call), output=dump(output)))
-                        if call['op']=='audit' and not any(call.get(k) for k in ('by','cols','keys','right','extreme')):
+                        if required:
+                            answer, evidence = exact_answer(question, fits, [])
+                            result['verification'] = dict(status='已核验', evidence=evidence, missing=[])
+                            replies.append(answer)
+                        elif call['op']=='audit' and not any(call.get(k) for k in ('by','cols','keys','right','extreme')):
                             replies.append(f"样本 {output['n']} 行，{len(cols)} 列；缺失单元格 {sum(output['missing'].values())} 个。")
                         else:
                             replies.append(summarize(call,output,question))

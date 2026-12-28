@@ -8,7 +8,7 @@ def adjacent_returns_request(q):
 
 def compound_request(q):
     return bool(re.search(r'连乘|复利累计|累计收益|累积收益', q)
-                and re.search(r'日收益|日回报|逐期|各期|连乘|复利|Retindex', q, re.I))
+                and re.search(r'日收益|日回报|月收益|月回报|逐期|各期|连乘|复利|Retindex', q, re.I))
 
 
 def series_fields(meta):
@@ -17,10 +17,10 @@ def series_fields(meta):
         raise ValueError('缺少字段角色说明，请提供代码、日期和收盘列的字典')
     roles = []
     for role, pattern in [('代码', '代码|标识|证券编号|分组键'), ('日期', '日期|交易日|交易时间|时间戳'),
-                          ('收盘', '收盘|收市'), ('日收益', '日回报|日收益')]:
+                          ('收盘', '收盘|收市'), ('收益', '[日月](?:回报|收益)')]:
         names = [name for name, description in fields.items() if re.search(pattern, description)
                  and (role != '收盘' or not re.search('收益|回报|涨跌', description))]
-        if len(names) > 1 or (not names and role != '日收益'):
+        if len(names) > 1 or (not names and role != '收益'):
             raise ValueError(f'字段字典缺少唯一的{role}列')
         roles.extend(names)
     return roles[0], roles[1:]
@@ -128,7 +128,7 @@ def return_statistics(q):
     """Only accept an explicit annualization factor or a stated mean-SE calculation."""
     if re.search('加权|滚动|对数收益|总体标准差|最大|最低|最高|相关系数|首尾|连乘|中位数|置信区间', q):
         return None
-    annual = re.search(r'(\d+)\s*(?:个)?(?:交易)?日\s*年化', q)
+    annual = re.search(r'(\d+)\s*(?:个)?(?:交易)?[日月]\s*年化', q)
     if annual and '标准差' in q and '标准误' not in q:
         if int(annual[1]) <= 0:
             raise ValueError('每年交易日数须为正')
@@ -139,10 +139,16 @@ def return_statistics(q):
 
 
 def audit_request(q, name, fields):
-    text = q.replace(name, '')
+    text = q.replace(name, '').replace('请用随题数据计算，列出可核查的依据。', '')
     if re.search('筛选|剔除|排除|仅保留|删除|加权|回归|相关系数', text):
         return None
     mentioned = fields_in(text, fields)
+    # A binary subgroup count plus a question about a difference in treatment effects.
+    binary = re.search(r'([A-Za-z_]\w*)\s*=\s*([01])\s*(?:与|和|、|,|，|及|或)\s*(?:\1\s*=\s*)?([01])(?![\d.])', text, re.ASCII)
+    if (binary and binary[1] in fields and binary[2] != binary[3] and mentioned == [binary[1]]
+            and re.search('样本量|记录数|观测数', text) and '显著' in text and '检验' in text
+            and re.search('处理系数|处理效应', text) and not re.search('估计|报告|给出|计算|标准误|系数值|置信区间|限定|仅对', text)):
+        return dict(op='audit', file=name, by=[binary[1]], detail='subgroups')
     if isinstance(fields, dict) and not re.search('分组|各地区|逐月|各月|分别|限定|仅计算|只计算', text):
         money = [k for k, label in fields.items() if re.fullmatch('收入金额|销售额|销售收入|成交金额', label)]
         quantity = [k for k, label in fields.items() if re.fullmatch('销售件数|销量|销售数量|成交数量', label)]
@@ -192,11 +198,17 @@ def data_plan(q, catalog):
         if len(cols) != 3:
             raise ValueError('请提供日收益列')
         return [dict(op='series', file=name, by=[group], cols=cols)]
+    if isinstance(fields, dict):
+        monthly = any(re.search('月收益|月回报', d) for d in fields.values())
+        daily = any(re.search('日收益|日回报', d) for d in fields.values())
+        if (monthly and not daily and re.search('日收益|日回报|日年化', q)) or (
+                daily and not monthly and re.search('月收益|月回报|月年化', q)):
+            raise ValueError('收益频率与字段说明不一致，请核对日度或月度口径')
     stats = return_statistics(q)
-    if stats and isinstance(fields, dict) and any(re.search('日回报|日收益', d) for d in fields.values()):
+    if stats and isinstance(fields, dict) and any(re.search('[日月](?:回报|收益)', d) for d in fields.values()):
         group, cols = series_fields(meta)
-        if len(cols) == 3 and (cols[2] in q or re.search('日收益|日回报', q)):
-            if re.search(r'最近|筛选|剔除|排除|\d{4}[-/年]|前\s*\d+\s*(期|日|天)', q):
+        if len(cols) == 3 and (cols[2] in q or re.search('[日月](?:收益|回报)', q)):
+            if re.search(r'最近|筛选|剔除|排除|\d{4}[-/年]|前\s*\d+\s*(期|日|天|个月|月)', q):
                 raise ValueError('请先提供所需时间窗口的切片')
             codes = endpoint_codes(re.sub(r'\d+\s*(?:个)?(?:交易)?日\s*年化', '', q), meta, group)
             if len(codes) > 1:
@@ -210,20 +222,22 @@ def data_plan(q, catalog):
         group, cols = series_fields(meta)
         if len(cols) != 3:
             raise ValueError('缺少逐期收益列，无法计算连乘收益')
-        if re.search(r'\d{4}[-/年]|最近|[前后]\s*[\d一二三四五六七八九十]+\s*(期|天|日)|剔除|排除|筛选', q):
+        if re.search(r'\d{4}[-/年]|最近|[前后]\s*[\d一二三四五六七八九十]+\s*(期|天|日|个月|月)|剔除|排除|筛选', q):
             raise ValueError('请先提供指定日期窗口的切片，不能用全表连乘')
         codes = endpoint_codes(q, meta, group)
         if len(codes) > 1:
             raise ValueError('累计收益代码有歧义，请逐一指定')
         where = {group: next(iter(codes))} if codes else {}
         return [dict(op='series', file=name, by=[group], cols=cols, where=where)]
-    if re.search(r'共同交易日|对齐|最低的?交易日|最差交易日|最低.*日期', q) and re.search(r'相关|最低|最差', q):
+    if re.search(r'共同交易日|共同月份|对齐|最低的?交易日|最差交易日|最低.*日期|最低.*月份', q) and re.search(r'相关|最低|最差', q):
         try:
             group, cols = series_fields(meta)
         except ValueError:
             return None
-        if len(cols) == 3 and (cols[2] in q or re.search('日收益|日回报', q)):
+        if len(cols) == 3 and (cols[2] in q or re.search('[日月](?:收益|回报)', q)):
             if re.search('斯皮尔曼|Spearman|秩相关|肯德尔|Kendall', q, re.I):
                 raise ValueError('当前日期对齐工具仅支持 Pearson 相关')
+            if re.search(r'最近|筛选|剔除|排除|\d{4}[-/年]|前\s*\d+\s*(期|日|个月|月|天)', q):
+                raise ValueError('请先提供指定日期窗口的切片，不能用全表计算')
             return [dict(op='series', file=name, by=[group], cols=cols)]
     return None

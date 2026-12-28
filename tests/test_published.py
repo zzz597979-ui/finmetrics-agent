@@ -20,6 +20,19 @@ class PublishedTests(unittest.TestCase):
         self.assertEqual(sum(bool(r['note']) for r in rows), 15)
         self.assertTrue(all('before' not in r and 'after' not in r for r in rows))
 
+    def test_transfer_dataset_is_separate(self):
+        rows = published.overview()['transfer']
+        self.assertEqual(len(rows), 24)
+        self.assertEqual({r['qid'] for r in rows}, {g+str(i) for g in 'ABCD' for i in range(1,7)})
+        for key, scores, calls in [('old',16,46),('new',23,29)]:
+            self.assertEqual(sum(r[key]['score'] for r in rows), scores)
+            self.assertEqual(sum(r[key]['calls'] for r in rows), calls)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'docs').mkdir()
+            (root/'docs/transfer24.json').write_text('{}')
+            self.assertEqual(published.transfer_results(root), [])
+
     def test_local_only_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

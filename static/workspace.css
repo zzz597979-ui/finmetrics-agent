@@ -318,7 +318,7 @@ select:focus-visible {
 }
 .analysis-shell {
   display: flex;
-  min-height: calc(100vh - 65px);
+  height: calc(100vh - 65px);
   height: calc(100dvh - 65px);
   background: white;
 }
@@ -2022,6 +2022,11 @@ body.sidebar-closed .sidebar {
 .impact-method {padding:14px 20px}
 .impact-method summary {cursor:pointer;color:var(--accent-text);font-weight:600}
 .impact-method p {line-height:1.7;margin:12px 0}
+.transfer-stats {display:flex;flex-wrap:wrap;gap:8px 28px;color:var(--accent-text)}
+.transfer-panel td:last-child {white-space:normal;min-width:17em;line-height:1.65}
+.transfer-panel .table-scroll {max-height:420px;overflow:auto}
+.transfer-panel th {position:sticky;top:0;background:var(--bg,#f5f8fa)}
+.transfer-panel summary {line-height:1.8}
 .impact-tools, .impact-tools>div {flex-wrap:wrap;gap:6px}
 .impact-tools {margin-top:14px}
 .impact-tools>div {margin-right:auto}
@@ -2100,3 +2105,112 @@ body.sidebar-closed .sidebar {
   .pair-actions button {padding:7px}
   #dialog:has(.pair-view) .dialog-head {padding:10px 12px}
 }
+
+/* Keep absolute MathML in its own formula, including in result and review panes. */
+.rich-answer .katex { position: relative; }
+.chat-scroll, .sidebar, .detail { overscroll-behavior: contain; }
+.chat-shell, .chat-scroll { min-height: 0; }
+.chat-scroll { position: relative; }
+.chat-heading { gap: 12px; flex: none; }
+.chat-heading h2 { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#chat-detail { flex: none; white-space: nowrap; }
+.composer-wrap { position: relative; flex: none; }
+#selected-data { max-height: min(92px, 13dvh); overflow: auto; gap: 5px; }
+#selected-data .chip { max-width: 100%; }
+#selected-data [data-preview] { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#selected-data [data-remove] { flex: none; }
+#latest-turn {
+  position: absolute; top: -42px; left: 50%; transform: translateX(-50%);
+  background: white; color: var(--accent-text); padding: 6px 13px;
+  border-radius: 22px; border: 1px solid var(--accent-border); font-size: 13px;
+  box-shadow: 0 3px 10px #192b4518; z-index: 2; white-space: nowrap;
+}
+#latest-turn:hover { background: var(--accent-soft); }
+#guide-open {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text);
+  background: transparent; font-size: 13px; white-space: nowrap; padding: 6px;
+}
+#guide-open > b { display: grid; place-content: center; width: 20px; height: 20px;
+  border: 1.5px solid currentColor; border-radius: 50%; font-size: 13px; }
+#guide-open:hover { background: var(--accent-soft); }
+#sidebar-toggle { flex: none; }
+.topbar nav button { white-space: nowrap; }
+@media (max-width: 1050px) {
+  .topbar { gap: 12px; padding-inline: 12px; }
+  .topbar nav { gap: 4px; }
+  .topbar nav button { padding-inline: 8px; }
+  #guide-open > span { display: none; }
+}
+@media (max-width: 865px) {
+  .brand { font-size: 0; gap: 0; }
+  .topbar { gap: 7px; padding-inline: 8px; }
+  .topbar nav button { font-size: 13px; }
+  .topbar-actions { gap: 4px; }
+}
+@media (max-width: 680px) {
+  .topbar-actions { display: flex; }
+  #api-settings { display: none; }
+  .chat-heading { padding: 9px 16px; min-height: 48px; }
+  .chat-heading h2 { font-size: 16px; }
+  .composer { padding: 10px; }
+  .composer-tools button, .composer-tools select { padding-inline: 7px; white-space: nowrap; }
+  .composer-tools .send { min-width: 0; }
+  #workspace-label { padding-inline: 7px; }
+}
+@media (max-width: 460px) {
+  .topbar { gap: 4px; padding-inline: 6px; }
+  .topbar nav { gap: 0; }
+  .topbar nav button { padding: 8px 5px; }
+  .brand { display: none; }
+  #workspace-label { font-size: 0; padding: 6px; }
+  #workspace-label::before { content: attr(data-short); font-size: 12px; }
+  #workspace-label::after { font-size: 11px; margin-left: 2px; }
+  #sidebar-toggle { padding-inline: 6px; }
+  #guide-open { padding: 4px; }
+  .composer-tools #model { min-width: 0; overflow: hidden; text-overflow: ellipsis; gap: 6px; }
+}
+@media (max-height: 610px) {
+  .chat-heading { padding: 5px 16px; min-height: 42px; }
+  .chat-heading h2 { font-size: 16px; }
+  .composer-wrap { padding-block: 5px; }
+  .composer { padding: 6px 12px; }
+  .composer textarea { height: 48px; min-height: 34px; max-height: 15dvh; padding-block: 5px; }
+  .composer-tools { margin-top: 5px; row-gap: 3px; }
+  #selected-data { max-height: 35px; }
+  .disclaimer { display: none; }
+}
+@media (max-height: 445px) {
+  .composer textarea { height: 34px; max-height: 34px; resize: none; }
+  .composer-tools button, .composer-tools select, .composer-tools .primary.send { min-height: 30px; padding-block: 4px; }
+  .chat-heading { padding-block: 2px; min-height: 35px; }
+  .chat-messages { padding-block: 14px; }
+}
+
+dialog[open]:has(.guide) { width: min(1100px, 96vw); height: min(820px, 92dvh);
+  max-height: 92dvh; display: flex; flex-direction: column; overflow: hidden; }
+dialog:has(.guide) .dialog-head { flex: none; }
+#dialog-body:has(.guide) { min-height: 0; flex: 1; padding: 0; }
+.guide { display: flex; height: 100%; flex-direction: column; }
+.guide-tools { display: flex; padding: 12px 18px; gap: 10px; border-bottom: 1px solid var(--line); }
+.guide-tools input { flex: 1; min-width: 0; }
+.guide-tools button { white-space: nowrap; color: var(--accent-text); }
+.guide-layout { min-height: 0; flex: 1; display: grid; grid-template-columns: 245px minmax(0,1fr); }
+#guide-list, #guide-text { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#guide-list { display: flex; flex-direction: column; padding: 10px; gap: 4px; background: var(--bg); }
+#guide-list button { flex: none; text-align: left; border: 1px solid transparent; font-size: 14px; background: transparent; padding: 10px; }
+#guide-list button:hover { background: white; }
+#guide-list button[aria-current=true] { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent-border); font-weight: 600; }
+#guide-text { padding: 20px 28px 32px; line-height: 1.85; font-size: 15px; }
+#guide-text h3 { margin: 0; font-size: 21px; }
+#guide-text h5 { font-size: 16px; color: var(--accent-text); margin: 18px 0 8px; }
+#guide-text li { margin-bottom: 8px; }
+#guide-text code { overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (max-width: 740px) {
+  .guide-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+  #guide-list { flex-direction: row; padding: 5px 8px; }
+  #guide-list:empty { display: none; }
+  #guide-text { grid-row: 2; padding: 14px 16px; }
+  .guide-tools { padding: 7px 10px; }
+  #guide-list button { padding: 7px; }
+}
+@media (min-width: 681px) { #mobile-api-settings { display: none; } }

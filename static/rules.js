@@ -69,7 +69,7 @@ function filterRules() {
   const filter = $("#rule-filter").value;
   w.visible = w.tasks.filter(t => {
     const rule = w.rules[t.qid];
-    return (t.qid + " " + t.skill).toLowerCase().includes(search) &&
+    return matchesQuestion(search, t.qid, t.skill) &&
       (!filter || (filter === "未确认" ? !rule : filter === "已修订" ? rule?.version > 1 : !!rule));
   });
   $("#rule-list").innerHTML = w.visible.map(t => `<button data-rule-qid="${t.qid}">

@@ -168,12 +168,18 @@ def execute(paths, call):
                 result['joint'].update(min_periods=int(counts.min()), max_periods=int(counts.max()))
         if call.get("right"):
             right = load(paths[call["right"]])
+            if frame[keys].isna().any().any() or right[keys].isna().any().any():
+                raise ValueError('匹配键存在缺失，请明确缺失键的处理方式后再连接')
             result["right"] = inspect(right)
             if call.get("dedup"):
                 right = right.drop_duplicates()
             # 汇总键频次，避免真的生成多对多连接的大表。
             left_n = frame.groupby(keys, dropna=False).size()
             right_n = right.groupby(keys, dropna=False).size().reindex(left_n.index, fill_value=0)
+            result['multiplicity'] = dict(
+                matched_keys=int((right_n > 0).sum()),
+                many_to_many=int(((left_n > 1) & (right_n > 1)).sum()),
+                max_pairs=int((left_n * right_n).max()))
             result.update(right_used=len(right), unmatched=int(left_n[right_n==0].sum()),
                           inner=int(left_n @ right_n), left_join=int(left_n @ right_n.clip(lower=1)))
     def summary(part):

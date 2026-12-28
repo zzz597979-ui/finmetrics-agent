@@ -157,6 +157,8 @@ function page(name, updateHistory = true) {
   }
   closeConversationMenu();
   activePage = name;
+  $("#sidebar-toggle").hidden = name !== "analysis";
+  if (name !== "analysis") closeMobileSidebar();
   ["analysis", "data", "course"].forEach(
     (p) => ($("#" + p).hidden = p !== name),
   );
@@ -179,10 +181,50 @@ window.addEventListener("hashchange", () => {
 $$("[data-page]").forEach(
   (b) => (b.onclick = action(() => page(b.dataset.page))),
 );
-click("#sidebar-toggle", () =>
-  document.body.classList.toggle("sidebar-closed"),
-);
-if (innerWidth < 780) document.body.classList.add("sidebar-closed");
+const narrowChat = matchMedia("(max-width: 780px)");
+let desktopSidebarOpen = true;
+function setSidebar(visible) {
+  if (!narrowChat.matches) desktopSidebarOpen = visible;
+  document.body.classList.toggle("sidebar-closed", !visible);
+  $("#sidebar-toggle").setAttribute("aria-expanded", String(visible));
+  $("#sidebar-toggle").setAttribute("aria-label", visible ? "收起侧栏" : "展开侧栏");
+  if (!visible) closeConversationMenu();
+}
+function closeMobileSidebar() {
+  if (narrowChat.matches) setSidebar(false);
+}
+click("#sidebar-toggle", () => setSidebar(document.body.classList.contains("sidebar-closed")));
+setSidebar(!narrowChat.matches);
+narrowChat.addEventListener("change", e => setSidebar(!e.matches && desktopSidebarOpen));
+$(".chat-shell").addEventListener("pointerdown", closeMobileSidebar);
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || activePage !== "analysis" || $("#dialog").open || !$("#conversation-menu").hidden) return;
+  if (!$("#detail").hidden) $("#close-detail").click();
+  else closeMobileSidebar();
+});
+
+const chatScroll = $("#chat-scroll");
+let followLatest = true;
+function showLatest() {
+  followLatest = true;
+  chatScroll.scrollTop = chatScroll.scrollHeight;
+  $("#latest-turn").hidden = true;
+}
+function trackChatScroll() {
+  if (!chatScroll.clientHeight) return;
+  const gap = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight;
+  followLatest = gap < 12;
+  $("#latest-turn").hidden = gap < 60;
+}
+chatScroll.addEventListener("scroll", trackChatScroll, {passive:true});
+click("#latest-turn", showLatest);
+const chatResize = new ResizeObserver(() => {
+  if (!chatScroll.clientHeight) return;
+  if (followLatest) showLatest();
+  else trackChatScroll();
+});
+chatResize.observe(chatScroll);
+chatResize.observe($("#chat-messages"));
 async function loadWorkspace() {
   const requestedMode = workspaceMode;
   const version = ++workspaceLoadVersion;
@@ -238,6 +280,8 @@ async function newChat(datasets = []) {
   current = await api("conversations", { datasets });
   await loadWorkspace();
   localStorage.setItem(currentPreferenceKey(), current.id);
+  $("#detail").hidden = true;
+  closeMobileSidebar();
   renderChat();
   page("analysis");
   $("#question").focus();
@@ -267,12 +311,18 @@ $("#question").addEventListener("keydown", (e) => {
 $("#composer").onsubmit = action(async (e) => {
   e.preventDefault();
   const question = $("#question").value.trim();
-  if (!question || busy) return;
+  if (busy) return;
+  if (!question) {
+    $("#question").focus();
+    return notice("请先输入分析问题");
+  }
+  const mode = $("#model").value;
+  if (mode !== "offline" && current?.datasets.some(id => !id.startsWith("course:")))
+    throw Error("自导数据只支持离线试算。请切换模式或解除自导数据关联。");
   if (!current) {
     await newChat();
     $("#question").value = question;
   }
-  const mode = $("#model").value;
   if (
     mode !== "offline" &&
     !confirm(
@@ -284,11 +334,13 @@ $("#composer").onsubmit = action(async (e) => {
     return;
   busy = true;
   $("#send").disabled = true;
+  $("#question").readOnly = true;
+  $("#send").textContent = "分析中…";
   $("#chat-messages").insertAdjacentHTML(
     "beforeend",
-    `<div class="user-msg">${esc(question)}</div><p class="muted" id="pending">正在执行分析…</p>`,
+    `<div class="user-msg" id="pending-question">${esc(question)}</div><p class="muted" id="pending">正在执行分析…</p>`,
   );
-  $("#chat-scroll").scrollTop = $("#chat-scroll").scrollHeight;
+  showLatest();
   try {
     current = await api("conversations/" + current.id + "/turns", {
       question,
@@ -300,6 +352,9 @@ $("#composer").onsubmit = action(async (e) => {
   } finally {
     busy = false;
     $("#send").disabled = false;
+    $("#question").readOnly = false;
+    $("#send").textContent = "发送 ↑";
+    $("#pending-question")?.remove();
     $("#pending")?.remove();
   }
 });
@@ -333,6 +388,7 @@ async function refreshModels(preferred) {
     );
     if ($("#trial")) $("#trial").disabled = config.review || !online.length;
   }
+  $("#mobile-api-settings").hidden = config.review;
   if (!config.review) {
     const state = await api("providers/deepseek");
     $("#api-settings").hidden = false;
@@ -378,6 +434,7 @@ async function openProviderSettings() {
   });
 }
 click("#api-settings", openProviderSettings);
+click("#mobile-api-settings", openProviderSettings);
 $("#model").onchange = action(async () => {
   if ($("#model").value === "__connect__") {
     $("#model").value = localStorage.getItem(modelPreferenceKey()) || "offline";
@@ -388,6 +445,7 @@ $("#model").onchange = action(async () => {
 function renderChat() {
   const conv = current;
   $("#chat-title").textContent = conv ? conversationLabel(conv) : "新对话";
+  $("#chat-title").title = $("#chat-title").textContent;
   $("#question").value = conv?.draft || "";
   $("#chat-detail").hidden = !conv?.datasets?.length;
   const turns = conv?.turns || [];
@@ -432,10 +490,20 @@ function renderChat() {
     (b) => (b.onclick = () => showResult(+b.dataset.sideTurn)),
   );
   renderHistory();
-  $("#chat-scroll").scrollTop = $("#chat-scroll").scrollHeight;
+  showLatest();
 }
 function resultView(result) {
   let html = `<div class="answer rich-answer">${answerHtml(result.reply)}</div>`;
+  if (result.conflicts?.length) {
+    html = `<div class="note warning" role="note"><b>待核验 · 回答存在冲突</b>
+      ${result.conflicts.map(text => `<p>${esc(text)}</p>`).join("")}</div>` + html;
+  }
+  if (result.explanation_review?.edits?.length) {
+    const review = result.explanation_review;
+    html += `<details class="note"><summary>解释已调整，待复核 · ${review.edits.length} 处</summary>
+      ${review.edits.map(e => `<p><b>${esc(e.reason)}</b></p><p>原句　${esc(e.original)}</p><p>调整　${esc(e.correction)}</p>`).join("")}
+      <details><summary>模型原答</summary><div class="rich-answer">${answerHtml(review.draft)}</div></details></details>`;
+  }
   if (result.comparison) {
     const c = result.comparison;
     html += table(
@@ -525,12 +593,18 @@ function showResult(i) {
       "application/json",
     ),
   );
-  $("#turn-" + i)?.scrollIntoView({ block: "start" });
+  const turn = $("#turn-" + i);
+  if (turn) {
+    chatScroll.scrollTop += turn.getBoundingClientRect().top - chatScroll.getBoundingClientRect().top;
+    trackChatScroll();
+  }
 }
 function openDetail(title, content) {
   $("#detail-title").textContent = title;
   $("#detail-body").innerHTML = content;
   renderAnswerMath($("#detail-body"));
+  closeMobileSidebar();
+  $("#detail").scrollTop = 0;
   $("#detail").hidden = false;
 }
 click("#close-detail", () => {
@@ -690,6 +764,7 @@ function renderHistory() {
         current = workspace.conversations.find((c) => c.id === b.dataset.conv);
         localStorage.setItem(currentPreferenceKey(), current.id);
         $("#detail").hidden = true;
+        closeMobileSidebar();
         renderChat();
       })),
   );
@@ -734,10 +809,11 @@ click("#archive-button", async () => {
 });
 async function setData(ids) {
   if (busy) throw Error("请等待当前分析完成");
+  const draft = $("#question").value;
   if (!current) await newChat();
   current = await api("conversations/" + current.id, {
     datasets: ids,
-    draft: $("#question").value,
+    draft,
   });
   await loadWorkspace();
   renderChat();
@@ -980,6 +1056,7 @@ async function openData(id, inChat) {
     throw error;
   }
   if (!inChat && selectedDataset !== id) return;
+  const prefix = inChat ? "preview-" : "";
   const content = `<h2>${esc(d.name)}</h2><div class="note">${d.rows.toLocaleString()} 行 · ${d.columns} 列 · 重复整行 ${d.duplicates} · 缺失单元格 ${d.fields.reduce((a, b) => a + b.missing, 0)}</div><h3>字段与缺失值</h3>${table(
     ["字段", "类型", "说明", "缺失", "比例"],
     d.fields.map((f) => [
@@ -992,18 +1069,19 @@ async function openData(id, inChat) {
   )}<h3>前 20 行样本</h3>${table(
     d.fields.map((f) => f.name),
     d.preview.map((row) => d.fields.map((f) => fmt(row[f.name]))),
-  )}<details><summary>文件版本</summary><pre>${esc(d.version)}</pre></details><div class="toolbar"><button id="use-data" class="primary">加入当前对话</button><button id="new-data-chat">新建分析对话</button></div>`;
+  )}<details><summary>文件版本</summary><pre>${esc(d.version)}</pre></details><div class="toolbar"><button id="${prefix}use-data" class="primary">加入当前对话</button><button id="${prefix}new-data-chat">新建分析对话</button></div>`;
   if (inChat) openDetail("数据详情", content);
   else {
     $("#dataset-detail").classList.remove("empty");
     $("#dataset-detail").innerHTML = content;
     $("#dataset-detail").scrollTop = 0;
   }
-  click("#use-data", async () => {
+  click("#" + prefix + "use-data", async () => {
     await setData([...new Set([...(current?.datasets || []), id])]);
+    $("#detail").hidden = true;
     page("analysis");
   });
-  click("#new-data-chat", () => newChat([id]));
+  click("#" + prefix + "new-data-chat", () => newChat([id]));
 }
 const researchPath = [
   ["核对样本", "城市月份双键与连接行数", ["Q18", "Q22", "Q23"]],
@@ -1021,11 +1099,20 @@ function renderPath() {
     )
     .join("");
   $$("[data-path-q]").forEach(
-    (b) => (b.onclick = action(() => selectTask(b.dataset.pathQ))),
+    (b) => (b.onclick = action(() => {
+      $("#bank-search").value = "";
+      $("#bank-module").value = "";
+      $("#bank-files").value = "";
+      return selectTask(b.dataset.pathQ);
+    })),
   );
 }
+function matchesQuestion(term, qid, ...fields) {
+  if (/^q\d+$/.test(term)) return qid?.toLowerCase() === term;
+  return [qid, ...fields].some(v => String(v || "").toLowerCase().includes(term));
+}
 function renderBank() {
-  const term = $("#bank-search").value.toLowerCase(),
+  const term = $("#bank-search").value.trim().toLowerCase(),
     module = $("#bank-module").value,
     files = $("#bank-files").value;
   const list = bank.filter(
@@ -1033,8 +1120,12 @@ function renderBank() {
       (!phase() || t.phase === phase()) &&
       (!module || module === t.module) &&
       (!files || (files === "yes") === Boolean(t.files.length)) &&
-      [t.qid, t.skill, t.question].some((x) => x.toLowerCase().includes(term)),
+      matchesQuestion(term, t.qid, t.skill, t.question),
   );
+  if (selectedTask && !list.some(t => t.qid === selectedTask)) {
+    selectedTask = null;
+    $("#task-detail").classList.add("empty");
+  }
   $("#bank-count").textContent = `${list.length} 题`;
   if (!selectedTask && $("#task-detail").classList.contains("empty")) {
     $("#task-detail").innerHTML = '<p>选择题目查看原题与附件</p>' + (list.length ? '<button id="first-task">查看首题</button>' : "");
@@ -1122,7 +1213,7 @@ async function selectTask(qid) {
         click("#open-trial-history", async () => { courseTab="trials"; await renderCourse(); });
       }
     } finally {
-      if (selectedTask === qid) $("#trial").disabled = false;
+      if (selectedTask === qid && $("#trial")) $("#trial").disabled = false;
     }
   });
 }
@@ -1158,6 +1249,26 @@ function impactLink() {
 $("#course").addEventListener("click", e => {
   if (e.target.closest("[data-open-impact]")) $("[data-course-tab='impact']").click();
 });
+
+function transferPanel(items) {
+  if (!items?.length) return "";
+  const total = (v, field) => items.reduce((s, row) => s + row[v][field], 0);
+  const n = items.length;
+  const lost = items.filter(r => r.old.score && !r.new.score).length;
+  const gain = items.filter(r => !r.old.score && r.new.score).length;
+  const ordered = [...items].sort((a, b) => a.new.score - b.new.score || a.old.score - b.old.score);
+  return `<details class="surface impact-method transfer-panel">
+    <summary>自建新题 · 单独初评　${total("old","score")}/${n} → ${total("new","score")}/${n}　<span class="tag">查看逐题结果</span></summary>
+    <p>最低工资 DID 与 CAPM 作业数据 · 两版均用 Flash，按首次回答计分。开发者参与出题与初评，待独立复核。本组不计入百题，切换批次不影响本组。</p>
+    <div class="transfer-stats"><b>错转对 ${gain} 题　对转错 ${lost} 题</b>
+      <span>模型请求　${total("old","calls")} → ${total("new","calls")} 次</span>
+      <span>Token　${total("old","tokens").toLocaleString()} → ${total("new","tokens").toLocaleString()}</span></div>
+    <p>C4 共同样本回归在修复后已通过本地复验，首答仍记 0 分。D5 若严格要求四格均值显示三位小数，候选版为 22/24。</p>
+    ${table(["题号","考查内容","首次 → 候选","请求次数","判分依据与备注"], ordered.map(r => [
+      esc(r.qid),esc(r.skill),`<b>${r.old.score} → ${r.new.score}</b>`,`${r.old.calls} → ${r.new.calls}`,esc(r.note)
+    ]))}
+  </details>`;
+}
 
 let impactRequest = 0;
 async function renderImpact() {
@@ -1196,6 +1307,7 @@ async function renderImpact() {
     <div><div class="impact-legend"><b>两批成绩</b><span>原始测评</span><span>优化复测</span></div>${batches}</div>
     <div class="impact-source">档案 ${esc(baseline)} → ${esc(retest)}　·　同一题库与判据，复测初评待交叉复核。三方比较保留首次成绩，复测仅用于检验已知问题。</div>
   </div>
+  ${transferPanel(snapshot.transfer)}
   <details class="surface impact-method"><summary>优化逻辑与评分范围</summary>
     <p><b>先检查证据。</b>连接要实际计算两表配对数，收盘价要与日期位于同一行，相关系数要按共同交易日配对。</p>
     <p><b>再核算结果。</b>用未舍入系数计算百分比，分开核算逐期连乘与首尾收益。解释标准误时保留协方差的方向条件。</p>
@@ -1535,7 +1647,7 @@ async function renderTrials() {
 }
 function renderTrialList() {
   const search=$('#trial-search').value.trim().toLowerCase(), source=$('#trial-source').value, status=$('#trial-status').value;
-  const visible=trials.filter(r=>(!source||r.source===source)&&(!status||r.status===status)&&[r.qid,r.skill,r.title,r.model].some(v=>String(v||'').toLowerCase().includes(search)));
+  const visible=trials.filter(r=>(!source||r.source===source)&&(!status||r.status===status)&&matchesQuestion(search, r.qid, r.skill, r.title, r.model));
   const checked=visible.length>0&&visible.every(r=>trialSelected.has(r.id));
   const rows=visible.map(r=>`<tr><td><input type="checkbox" data-trial-id="${esc(r.id)}" aria-label="选择 ${esc(r.qid)} ${esc(r.source)}" ${trialSelected.has(r.id)?'checked':''}></td><td><b>${esc(r.qid)}</b><small>第 ${r.phase} 批 · ${esc(r.skill)}</small></td><td>${esc(r.source)}${r.title?`<small>${esc(r.title)}</small>`:''}</td><td>${esc(trialTime(r.created_at))}</td><td>${esc(r.model)}</td><td>${tag(r.status)}</td><td>${fmt(r.seconds)}</td><td>${fmt(r.tokens)}</td><td><button class="text-button" data-trial-view="${esc(r.id)}">查看 ↗</button></td></tr>`).join('');
   $('#trial-list').innerHTML=visible.length ? `<div class="table-scroll"><table class="trial-table"><thead><tr><th><input type="checkbox" id="trial-select-all" aria-label="全选当前筛选记录" ${checked?'checked':''}></th><th>题目</th><th>来源</th><th>运行时间</th><th>模型</th><th>状态</th><th>秒</th><th>Tokens</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="empty">没有匹配的试跑记录</div>';
@@ -2290,6 +2402,7 @@ function restoreCurrentConversation() {
   renderChat();
 }
 function updateWorkspaceLabel() {
+  $("#workspace-label").dataset.short = reviewerMode ? "评审" : "研究";
   $("#workspace-label").textContent = reviewerMode
     ? "评审工作区"
     : "研究工作区";

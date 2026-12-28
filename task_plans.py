@@ -22,7 +22,14 @@ def panel_plan(q, name, fields):
             group_text = re.search(r'(?:按|以|用|根据)([^，。；]+?)(?:分组|划分|交叉|划组)', q)
             groups = fields_in(group_text[1], fields) if group_text else []
         if len(groups) != 2:
-            return None
+            pair = re.search(r'按\s*(\w+)\s*(?:与|和|、)\s*(\w+)\s*(?:计算|算出|求)', q, re.ASCII)
+            if not pair or not re.search(r'处理组[（(]\s*' + re.escape(pair[1]) + r'\s*=\s*1[）)]', q):
+                return None
+            groups = list(pair.groups())
+            if not isinstance(fields, dict) or not re.search('政策后|处理后|干预后', fields.get(groups[1], '')):
+                return None
+            if not set(groups) <= set(mentioned) or len(set(groups)) != 2:
+                return None
         if re.search(r'筛选|剔除|排除|删除|仅保留|只保留|限定|加权', q):
             return None
         outcomes = [v for v in mentioned if v not in groups]
@@ -89,7 +96,41 @@ def nested_plan(q, name, fields):
     return [full, reduced] if removing else [reduced, full]
 
 
+def paired_slopes(q, name, fields):
+    """Two explicit, additive OLS formulas with a shared complete-case sample."""
+    if q.count('~') != 2 or not re.search('共同完整|共同样本|同一样本|相同样本', q):
+        return None
+    if re.search('固定效应|聚类|标准误|检验|筛选|剔除|限定|保留样本|加权|无截距|不含截距|解释|差值|系数差|显著|分别使用|交互|置信|原因|偏误|截距值', q):
+        return None
+    formulas = re.findall(r'(\w+)\s*~\s*(\w+(?:\s*\+\s*\w+)*)\s*(?=与|和|以及|及|[，。；,、]|$)', q, re.ASCII)
+    target = re.search(r'(\w+)\s*的?\s*(?:斜率|系数)', q, re.ASCII)
+    if len(formulas) != 2 or formulas[0][0] != formulas[1][0] or not target:
+        return None
+    y = formulas[0][0]
+    xs = [[col.strip() for col in rhs.split('+')] for _, rhs in formulas]
+    if any(target[1] not in x or len(set(x)) != len(x) or y in x for x in xs):
+        return None
+    cols = list(dict.fromkeys(xs[0] + xs[1]))
+    if {y, *cols} != set(fields_in(q, fields)) or set(xs[0]) == set(xs[1]):
+        return None
+    return [dict(op='ols', file=name, y=y, x=x, cols=cols, detail='paired_slopes',
+                 target=target[1]) for x in xs]
+
+
 def regression_plan(q, name, fields):
+    pair = paired_slopes(q, name, fields)
+    if pair:
+        return pair
+    if '固定效应' in q and '偏误' in q and '比较' in q and not re.search(
+            '聚类|稳健|标准误|显著|检验|加权|剔除|筛选|仅保留|解释变量变化|无截距|不含截距|系数差|置信|交互|控制变量', q):
+        formula = linear_formula(q)
+        unit = re.search(r'(?:再加(?:入)?|再控制|再引入)\s*([A-Za-z_]\w*)\s*(?:的)?固定效应', q, re.ASCII)
+        target = re.search(r'比较\s*([A-Za-z_]\w*)\s*的?系数', q, re.ASCII)
+        if formula and unit and target and target[1] in formula[1] and unit[1] not in formula[1]:
+            y, x = formula
+            if {y, *x, unit[1]} <= set(fields) and set(fields_in(q, fields)) == {y, *x, unit[1]}:
+                base = dict(op='ols', file=name, y=y, x=x, detail='fixed_contrast', target=target[1])
+                return [dict(base, cols=[unit[1]]), dict(base, fe=[unit[1]])]
     nested = nested_plan(q, name, fields)
     if nested:
         return nested
@@ -141,6 +182,15 @@ def regression_plan(q, name, fields):
 
 def audit_answer(q, call, result, digits):
     detail = call['detail']
+    if detail == 'subgroups':
+        field = call['by'][0]
+        sizes = {k.removesuffix('.0'): group['n'] for k, group in result['groups'].items()}
+        if result['missing'][field] or set(sizes) != {'0','1'} or sum(sizes.values()) != result['n']:
+            raise ValueError('分组变量须为完整的二元变量，且两组都要有样本')
+        return (f"全样本 n={result['n']}，{field}=0 有 {sizes['0']} 条，{field}=1 有 {sizes['1']} 条。"
+                "各组分别检验系数是否为零，一组显著而另一组不显著，不能据此判定组间差异显著。"
+                f"应直接检验两组处理系数之差等于零，或在等价规格下检验处理变量与 {field} 的交互项系数是否为零。"
+                "样本量本身不足以计算该检验的显著性。"), {'分组':field, '样本量':'groups.*.n'}
     if detail in ('unit_mean','share'):
         cols = call['cols']
         if any(result['missing'][k] for k in cols + call.get('by', [])):
@@ -254,10 +304,14 @@ def join_answer(q, fits):
     call, result = fits[0]
     if len(fits) == 2:
         second, full = fits[1]
+        if len(second['keys']) <= 1 or second['keys'][0] != call['keys'][0]:
+            raise ValueError('无法确认两种匹配键的包含关系')
         difference = result['inner'] - full['inner']
         return (f"两表均保留原始行。按 {call['keys'][0]} 内连接为 {result['inner']} 行，"
                 f"按 {'、'.join(second['keys'])} 内连接为 {full['inner']} 行，前者多 {difference} 行。"
-                "单键允许同一键下不同记录交叉匹配，增加第二个键后只保留双键一致的配对。")
+                f"单键允许同一键下不同记录交叉匹配，增加匹配条件后只保留各键一致的配对。"
+                f"两次连接分别有 {result['multiplicity']['many_to_many']}、{full['multiplicity']['many_to_many']} 个键在两侧均重复。"
+                "每个键贡献左右频数的乘积，重复配对会改变权重，均值变化的方向取决于记录取值。")
     before, after = result['right']['rows'], result['right_used']
     answer = (f"右表 {call['right']} 整行去重，{before} → {after} 行，删除 {before-after} 行。"
               f"以 {call['file']} 为左表，按 {'、'.join(call['keys'])} 左连接，得到 {result['left_join']} 行，"
@@ -335,6 +389,8 @@ def regression_answer(q, fits, digits):
 
 def series_answer(q, result, digits):
     groups = result['groups']
+    monthly = bool(re.search('月收益|月回报|共同月份|个月年化', q))
+    period, unit, returns = ('共同月份','个月','月收益') if monthly else ('共同交易日','天','日收益')
     stats = return_statistics(q)
     if stats:
         if len(groups) > 1 and not re.search('各指数|分别|每个|各组', q):
@@ -344,8 +400,8 @@ def series_answer(q, result, digits):
         rows = []
         for code, item in groups.items():
             if item['returns'] < 2 or item['returns'] != item['n']:
-                raise ValueError(f'{code} 的完整日收益样本不足，请核对缺失和窗口')
-            prefix = f"{code} 日收益 n={item['returns']}，样本标准差 s（分母 n−1）= {display(item['std'])}。"
+                raise ValueError(f'{code} 的完整{returns}样本不足，请核对缺失和窗口')
+            prefix = f"{code} {returns} n={item['returns']}，样本标准差 s（分母 n−1）= {display(item['std'])}。"
             if stats[0] == 'annual':
                 rows.append(prefix + f"年化波动率 s × √{stats[1]} = {display(item['annual'])}。")
             else:
@@ -380,12 +436,12 @@ def series_answer(q, result, digits):
         value = result['corr'][a][b]
         if value is None:
             raise ValueError('共同样本不足或收益为常数')
-        return (f"按 {result['fields']['date']} 对齐 {a} 和 {b}，共同交易日 {result['common_dates']} 天，"
-                f"两组均非缺失 {result['common']} 天，"
-                f"日收益 Pearson 相关系数 {value:.{digits}f}。")
+        return (f"按 {result['fields']['date']} 对齐 {a} 和 {b}，{period} {result['common_dates']} {unit}，"
+                f"两组均非缺失 {result['common']} {unit}，"
+                f"{returns} Pearson 相关系数 {value:.{digits}f}。")
     if any(not v['returns'] for v in groups.values()):
-        raise ValueError('缺少有效日收益，无法比较最低日期')
-    lines = [f"{k} 按交易日核对 {v['returns']} 个有效日收益，最低值 {v['minimum']:.{digits}f}，"
+        raise ValueError(f'缺少有效{returns}，无法比较最低日期')
+    lines = [f"{k} 按日期核对 {v['returns']} 个有效{returns}，最低值 {v['minimum']:.{digits}f}，"
              f"日期 {'、'.join(v['worst_dates'])}。" for k, v in groups.items()]
     common = set(groups[a]['worst_dates']) & set(groups[b]['worst_dates'])
     lines.append('最低值出现在同一天，共同日期为 ' + '、'.join(sorted(common)) + '。' if common

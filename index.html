@@ -10,10 +10,11 @@
     <script defer src="/static/contrib/auto-render.min.js"></script>
     <script defer src="/static/workspace.js"></script>
     <script defer src="/static/rules.js"></script>
+    <script defer src="/static/guide.js"></script>
   </head>
   <body>
     <header class="topbar">
-      <button id="sidebar-toggle" class="icon" aria-label="收起侧栏">☰</button
+      <button id="sidebar-toggle" class="icon" aria-controls="sidebar" aria-expanded="true" aria-label="收起侧栏">☰</button
       ><a class="brand" href="#analysis"
         ><span class="brand-mark">ƒ</span>FinMetrics</a
       >
@@ -23,6 +24,9 @@
         ><button data-page="course">课程测评</button>
       </nav>
       <div class="topbar-actions">
+        <button type="button" id="guide-open" aria-label="操作手册" title="操作手册">
+          <b aria-hidden="true">?</b><span>操作手册</span>
+        </button>
         <button
           id="api-settings"
           class="api-settings"
@@ -66,6 +70,7 @@
             <div id="archived-list"></div>
           </details>
           <button id="archive-button" class="text-button">只读历史记录</button>
+          <button id="mobile-api-settings" class="text-button" type="button" hidden>DeepSeek 连接设置</button>
           <button
             id="mobile-workspace-switch"
             class="text-button mobile-workspace-switch"
@@ -81,10 +86,11 @@
               数据详情 ↗
             </button>
           </div>
-          <div id="chat-scroll" class="chat-scroll">
+          <div id="chat-scroll" class="chat-scroll" role="region" aria-label="对话内容" tabindex="0">
             <div id="chat-messages" class="chat-messages"></div>
           </div>
           <div class="composer-wrap">
+            <button id="latest-turn" type="button" hidden>↓ 回到最新回答</button>
             <form id="composer" class="composer">
               <textarea
                 id="question"

@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 from data_plans import data_plan
+from task_plans import paired_slopes
 from answer_checks import serial_mean
 from agent import exact_answer, dump, offline, run, summarize, comparison_values, summarize_comparisons
 from course_v4 import DICT, dictionary, execute
@@ -178,7 +179,8 @@ class Research:
                     cols = list(frame.columns)
                     name = path.name if data_id.startswith('course:') else next(d['name'] for d in state['datasets'] if d['id']==data_id)
                     catalog = dictionary({name: path})
-                    required = data_plan(question, catalog)
+                    required = data_plan(question, catalog) or paired_slopes(
+                        question, name, catalog[name]['fields'])
                     previous = None
                     for t in reversed(conversation['turns']):
                         if t.get('datasets') == ids and t['result']['status']=='完成':
@@ -217,15 +219,17 @@ class Research:
                         fits.append((call,output))
                         result['steps'].append(dict(code=dump(call), output=dump(output)))
                         if required:
-                            answer, evidence = exact_answer(question, fits, [])
-                            result['verification'] = dict(status='已核验', evidence=evidence, missing=[])
-                            replies.append(answer)
+                            continue
                         elif call['op']=='audit' and not any(call.get(k) for k in ('by','cols','keys','right','extreme')):
                             replies.append(f"样本 {output['n']} 行，{len(cols)} 列；缺失单元格 {sum(output['missing'].values())} 个。")
                         else:
                             replies.append(summarize(call,output,question))
                     contrasts = comparison_values(question,fits)
-                    if contrasts:
+                    if required:
+                        answer, evidence = exact_answer(question, fits, contrasts)
+                        result['verification'] = dict(status='已核验', evidence=evidence, missing=[])
+                        replies.append(answer)
+                    elif contrasts:
                         result['comparisons'] = contrasts
                         replies.append(summarize_comparisons(question,contrasts))
                     if result.get('parent'):
@@ -234,7 +238,7 @@ class Research:
                         covariance = next(iter(latest['estimates']))
                         a,b = prior['estimates'][covariance]['educ'],latest['estimates'][covariance]['educ']
                         result['comparison'] = dict(old=a,new=b,old_n=prior['n'],new_n=latest['n'],old_r2=prior['R2'],new_r2=latest['R2'],variable='educ',covariance=covariance)
-                        replies.append(f"教育系数由 {a['coef']:.4f} 变为 {b['coef']:.4f}；样本量 {prior['n']} → {latest['n']}。" + (' 样本发生变化，需在共同样本上重新估计。' if prior['n'] != latest['n'] else '') + ' 该变化本身无法证明因果关系。')
+                        replies.append(f"教育系数由 {a['coef']:.4f} 变为 {b['coef']:.4f}；样本量 {prior['n']} → {latest['n']}。" + (' 样本发生变化，需在共同样本上重新估计。' if prior['n'] != latest['n'] or prior.get('sample_id') != latest.get('sample_id') else '') + ' 该变化本身无法证明因果关系。')
                     result.update(status='完成', reply='\n\n'.join(replies))
             except Exception as exc:
                 result.update(reply='运行失败 · '+str(exc), steps=[])

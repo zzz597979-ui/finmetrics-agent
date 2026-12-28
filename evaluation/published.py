@@ -12,6 +12,17 @@ def fingerprint(text):
     return hashlib.sha256(text.encode('utf8')).hexdigest()
 
 
+def transfer_results(root):
+    """Separate development scores. An absent or changed file cannot affect the course archive."""
+    path = root / 'docs/transfer24.json'
+    if not path.is_file():
+        return []
+    text = path.read_text('utf8')
+    if fingerprint(text) != '321455b3e590d79f62c11d37b6adf42604b250738dbeef089de963167951e7f2':
+        return []
+    return json.loads(text)['rows']
+
+
 def overview(root=ROOT):
     info = json.loads((root / 'docs/retest_snapshot.json').read_text('utf8'))
     text = (root / 'docs/V4_scores.csv').read_text('utf-8-sig')
@@ -32,7 +43,7 @@ def overview(root=ROOT):
                          note=item['复核备注'], verification=item['程序核验'], calls=int(item['模型调用'])))
     if seen != set(BANK):
         raise ValueError('复测档案缺题。')
-    return dict(rows=rows, baseline=info['baseline'], retest=info['retest'])
+    return dict(rows=rows, baseline=info['baseline'], retest=info['retest'], transfer=transfer_results(root))
 
 
 def evidence(qid, workspace, root=ROOT):

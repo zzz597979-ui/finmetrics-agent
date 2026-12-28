@@ -1,4 +1,5 @@
 from checks import compound_request, endpoint_codes, index_endpoints, validate, grouped_total, explicit_exclusion, adjacent_returns_request, sample_scope
+from explanation_checks import explanation_check, evidence_conflicts
 from answer_checks import serial_mean, serial_mean_answer, collider_answer, nested_comparison, nested_answer
 from data_plans import return_statistics
 from task_plans import audit_answer, dimension_answer, exact_plan, join_answer, group_answer, regression_answer, series_answer
@@ -28,7 +29,7 @@ def ask(messages):
     with urllib.request.urlopen(req,timeout=90) as r: obj=json.load(r)
     return obj['choices'][0]['message']['content'],(obj.get('usage') or {}).get('total_tokens')
 
-SCHEMA="""你是计量分析助手。只输出 JSON。概念题输出 {"text":"中文答案"}，简明回答所问，说明适用条件，区分不同分解下的权重及其作用对象。区分题设、可计算事实和未知条件。若题干仅给出年月或披露日，不得补造具体时点。带符号数逐项核对，检查单位、方向和适用条件。不要扩展未经核实的论断或引用。数据题必须选工具，输出 {"calls":[{"file":"表名.csv","op":"describe","cols":["列"]}]}。
+SCHEMA="""你是计量分析助手。只输出 JSON。概念题输出 {"text":"中文答案"}，简明回答所问，说明适用条件，区分不同分解下的权重及其作用对象。区分题设、可计算事实和未知条件。若题干仅给出年月或披露日，不得补造具体时点。带符号数逐项核对，检查单位、方向和适用条件。不要扩展未经核实的论断或引用。只回答所问，区分必要条件和充分条件。存在反例时说明条件，避免将可能性写成必然。数据题必须选工具，输出 {"calls":[{"file":"表名.csv","op":"describe","cols":["列"]}]}。
 op 可选 describe,corr,vif（用 cols）；ols（用 y 字符串、x 字符串数组、fe 固定效应数组、cluster 聚类列字符串、se 数组可含 classic,HC0,HC1,HC2,HC3，bp 布尔，peak 为求拐点的一次项列名）。交互和平方用冒号拼列名，如 x:x。自动加截距。did 用 y,treat,post,fe 两列,cluster。raw_did 用 y 和 cols=[处理列,政策后列]。多模型可多次调用。勿生成代码。"""+EXTRA
 def offline(q,available,strict=False):
     names=[n for n in available if n in q]
@@ -388,18 +389,41 @@ def raw_did_summary(q, fits):
     factor = int(scale[1]) if scale else 1
     label = f'DID × {factor}' if scale else 'DID'
     lines = [f"按 {'、'.join(fits[0][0]['cols'])} 分组。双差为（处理组后 − 前）−（对照组后 − 前）。"]
+    places = digits if re.search(r'四格均值|四组均值', q) else 8
     for call, result in fits:
         means = result['means']
         lines.append(f"{call['y']}（n={result['n']}）\n"
-                     f"处理组 {means[0][1]:.8f} → {means[1][1]:.8f}，"
-                     f"对照组 {means[0][0]:.8f} → {means[1][0]:.8f}。"
+                     f"处理组 {means[0][1]:.{places}f} → {means[1][1]:.{places}f}，"
+                     f"对照组 {means[0][0]:.{places}f} → {means[1][0]:.{places}f}。"
                      f"按未舍入均值计算，{label} = {result['DID']*factor:.{digits}f}。")
+    if re.search('平行趋势|趋势假设|因果', q):
+        lines.append('平行趋势假设要求若未发生处理，两组平均结果的变化相同。四格均值本身无法验证反事实趋势。')
     return '\n'.join(lines)
 
 
 def exact_answer(q, fits, contrasts):
     call, result = fits[0]
     digits = display_digits(q, 2)
+    if call.get('detail') == 'paired_slopes':
+        target = call['target']
+        lines = [f"共同完整样本 n={result['n']}，两式均含截距。"]
+        for spec, fit_result in fits:
+            if (fit_result['sample_id'], fit_result['n']) != (result['sample_id'], result['n']):
+                raise ValueError('两式的完整样本不一致，不能报告共同样本系数')
+            coef = fit_result['estimates']['classic'][target]['coef']
+            lines.append(f"{spec['y']} ~ {' + '.join(spec['x'])}，{target} 斜率为 {coef:.{digits}f}。")
+        return '\n'.join(lines), {'样本':'sample_id', '系数':f'estimates.classic.{target}.coef'}
+    if call.get('detail') == 'fixed_contrast':
+        full, adjusted = fits[1]
+        target, unit = call['target'], full['fe'][0]
+        if result['sample_id'] != adjusted['sample_id'] or result['n'] != adjusted['n']:
+            raise ValueError('两次估计的实际样本不同，不能直接归因于固定效应')
+        a, b = (item['estimates']['classic'][target]['coef'] for item in [result, adjusted])
+        return (f"带截距，使用共同样本 n={result['n']}，{call['y']} ~ {' + '.join(call['x'])}。"
+                f"{target} 系数在基准模型中为 {a:.{digits}f}，加入 {unit} 固定效应后为 {b:.{digits}f}。"
+                "不能据此认定偏误完全消除。个体固定效应吸收不随时间变化的个体差异，"
+                "仍可能存在时变混杂、反向因果或测量误差。"), {
+                    '样本':'sample_id', '系数':f'estimates.classic.{target}.coef', '固定效应':'FE'}
     if contrasts and 'short_on_left' in contrasts[0]:
         return nested_answer(q, contrasts[0], digits), {'系数差':'comparisons.0.difference',
                                                         '关联':'association', '样本':'sample_id'}
@@ -436,6 +460,7 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
     record['verification'] = dict(status='未核验', evidence={}, missing=[])
     steps=record['steps']
     usage=[]
+    fits=[]
     route = dict(mode='online' if live else 'offline', path='input', requests=[])
     record['routing'] = route
     def llm(msg):
@@ -503,12 +528,27 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
                     calls=offline(q,available)
                 if not isinstance(calls,list) or not 1<=len(calls)<=5:raise ValueError('需要 1 到 5 个工具调用')
                 record['checks']=validate(q,calls,catalog)
+                shared = re.search('共同完整|共同样本|同一样本|相同样本', q)
+                models = [c for c in calls if c['op'] == 'ols']
+                if shared and len(models) > 1:
+                    if len({(c['file'],sample_scope(c)) for c in models}) != 1:
+                        raise ValueError('要求共同样本，回归必须使用同一文件和相同筛选条件')
+                    columns = []
+                    for c in models:
+                        columns.extend([c['y'], *c.get('cols', []), *c.get('fe', [])])
+                        columns.extend(k for term in c['x'] for k in term.split(':'))
+                        if c.get('cluster'):
+                            columns.append(c['cluster'])
+                    for c in models:
+                        c['cols'] = list(dict.fromkeys(columns))
                 fits=[]
                 for call in calls:
                     if call['file'] not in available:raise ValueError('文件未授权')
                     result=execute(available,call)
                     steps.append(dict(code=dump(call),output=dump(result)))
                     fits.append((call,result))
+                if shared and len({r['sample_id'] for c,r in fits if c['op'] == 'ols'}) > 1:
+                    raise ValueError('实际估计行不同，无法按共同样本报告两式结果')
                 contrasts=comparison_values(q,fits)
                 record['comparisons']=contrasts
                 explanation = any(word in q for word in ('解释', '为什么', '连乘', '波动', '相关系数',
@@ -566,6 +606,18 @@ def run(q,folder="",allowed=None,live=False,logdir=None,tag="preview"):
                 msgs.append(dict(role='assistant',content=raw))
                 msgs.append(dict(role='user',content='请修正工具计划，核对文件角色、筛选、分组、运算及所有因变量。错误为 '+str(ex)))
         if not record['reply'].strip():raise ValueError('模型响应为空')
+        if usage:
+            checked, edits = explanation_check(record['question'], record['reply'])
+            conflicts = evidence_conflicts(record['question'], checked, fits)
+            if conflicts:
+                record['conflicts'] = conflicts
+                record['verification']['status'] = '待核验'
+                record['verification']['missing'].extend(conflicts)
+            if edits:
+                record['explanation_review'] = dict(draft=record['reply'], edits=edits)
+                record['reply'] = checked
+                record['verification']['status'] = '待核验'
+                record['verification']['missing'].extend(edit['reason'] for edit in edits)
         record['status']='完成'
     except Exception as ex:
         if not record['errors'] or record['errors'][-1]['error'] != str(ex):

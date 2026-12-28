@@ -1,0 +1,480 @@
+{
+  "versions": {
+    "old": {
+      "agent.py": "cf2a1030c495efea730a5c724668392fc4dc37c72f3e9426ca1bebdbe481b15d",
+      "metrics.py": "e7063e9ef0e30df5776fe1d0f00556a58cc1e8fc63ec0f59eb88417919cf6c6f",
+      "course_v4.py": "bae8da91b8a2796da1a4cae6e83bac99ddd083ae9f20cae863ec58b3ad314d6b",
+      "checks.py": "775e04f630386e6780c8a8e5885d01d2fb6e362b7563452c049f751abdc9534e"
+    },
+    "new": {
+      "agent.py": "1877d678bc73e1235acf72a77806cbe4c2a256abcf8ad4b308f6ec17375f4e1a",
+      "metrics.py": "eaff27b8c3d5fb3039c96132ca2f6433f0ad017d08f48ce36451a6fc058d3a29",
+      "course_v4.py": "ba733edad9c5471ca622d09fca5a9a901f70e7969b5e223fe5ec259f1518f33c",
+      "checks.py": "2ee10377d23231a30b95791f666c679af2aa44ff79a4f5c930e361aabbd8bb39",
+      "answer_checks.py": "b20c2f31f76545d0ae60e1f1a216711c527387e17af119a19df68803ec93c9c8",
+      "data_plans.py": "d947ca96196735ca75dcd73c008cbc40d99ce981dfb0029399f54360181a40c1",
+      "task_plans.py": "0f616f8b497ddd1513b6534bcf6922434640272c4652105bb940ddcf3251891b",
+      "explanation_checks.py": "b8ec1c379abb2ea757be5853de39bde96bfaae0b73d01090132dce9ba5b121da"
+    }
+  },
+  "seal": "d9edc72016e9bb38ca841907a537b8656713f8ba32235bb90cd77905b108ad81",
+  "records": "a557bb9cfda0ab4920edfe1a3fcfa75b695846c04c9c6926354c0cd7983be94c",
+  "rows": [
+    {
+      "qid": "A1",
+      "skill": "单列与联合键",
+      "note": "两版均识别单列重复、联合键唯一。",
+      "old": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1120,
+        "seconds": 2.932,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1513,
+        "seconds": 2.082,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "A2",
+      "skill": "缺失分布",
+      "note": "分母均取全表，分组条数相加与总缺失一致。",
+      "old": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1155,
+        "seconds": 1.478,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1396,
+        "seconds": 2.323,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "A3",
+      "skill": "一一对应反例",
+      "note": "两版均用五种配对否定一一对应。",
+      "old": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1609,
+        "seconds": 2.976,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 0,
+        "tokens": 0,
+        "seconds": 0.016,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "A4",
+      "skill": "不完整键",
+      "note": "原版将含缺失的组合也算入唯一键，报80种。候选版先排缺再去重，得79种。",
+      "old": {
+        "score": 0,
+        "calls": 2,
+        "tokens": 1010,
+        "seconds": 2.28,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1280,
+        "seconds": 1.947,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "A5",
+      "skill": "跨期误配",
+      "note": "原版只审计单表，误报194行。候选版实际核算配对，得到262行和131行，区分重复权重与均值方向。右表整行去重前后均为131行。",
+      "old": {
+        "score": 0,
+        "calls": 3,
+        "tokens": 2504,
+        "seconds": 4.126,
+        "retries": 1
+      },
+      "new": {
+        "score": 1,
+        "calls": 3,
+        "tokens": 3413,
+        "seconds": 5.271,
+        "retries": 1
+      }
+    },
+    {
+      "qid": "A6",
+      "skill": "交集范围",
+      "note": "均明确两端情形，未臆测实际交集。",
+      "old": {
+        "score": 1,
+        "calls": 1,
+        "tokens": 664,
+        "seconds": 1.413,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 1,
+        "tokens": 826,
+        "seconds": 1.523,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "B1",
+      "skill": "收益窗口",
+      "note": "原版未识别首日基期在切片外。候选版分别计算71个收益和70个净值区间。",
+      "old": {
+        "score": 0,
+        "calls": 3,
+        "tokens": 2033,
+        "seconds": 4.059,
+        "retries": 1
+      },
+      "new": {
+        "score": 1,
+        "calls": 0,
+        "tokens": 0,
+        "seconds": 0.046,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "B2",
+      "skill": "月度年化",
+      "note": "均按样本标准差乘以根号12。",
+      "old": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1001,
+        "seconds": 2.417,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 0,
+        "tokens": 0,
+        "seconds": 0.031,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "B3",
+      "skill": "共同交易日",
+      "note": "原版把101个并集日期当交集，无配对结果却写出0.0000。候选版按68个共同交易日求得0.7298。",
+      "old": {
+        "score": 0,
+        "calls": 3,
+        "tokens": 2188,
+        "seconds": 3.762,
+        "retries": 1
+      },
+      "new": {
+        "score": 1,
+        "calls": 0,
+        "tokens": 0,
+        "seconds": 0.052,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "B4",
+      "skill": "并列最低日",
+      "note": "原版用最低值不同推断日期不同。候选版找全并列日期，确认共同最低日。",
+      "old": {
+        "score": 0,
+        "calls": 2,
+        "tokens": 1240,
+        "seconds": 2.104,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 0,
+        "tokens": 0,
+        "seconds": 0.051,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "B5",
+      "skill": "均值标准误",
+      "note": "均按127条记录给出均值、样本标准差与均值标准误。",
+      "old": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 990,
+        "seconds": 2.146,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 0,
+        "tokens": 0,
+        "seconds": 0.045,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "B6",
+      "skill": "组合波动率",
+      "note": "均给出协方差项，拒绝给出唯一波动率。",
+      "old": {
+        "score": 1,
+        "calls": 1,
+        "tokens": 713,
+        "seconds": 1.578,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 1,
+        "tokens": 995,
+        "seconds": 1.605,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "C1",
+      "skill": "多元回归",
+      "note": "两版样本量、截距、两个斜率均正确。",
+      "old": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1031,
+        "seconds": 1.526,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1441,
+        "seconds": 3.012,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "C2",
+      "skill": "半对数换算",
+      "note": "均使用指数换算，结果2.08%。原版中间百分数末位有误，未影响指定精度。",
+      "old": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1192,
+        "seconds": 2.108,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1526,
+        "seconds": 2.938,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "C3",
+      "skill": "短减长",
+      "note": "两版给出7.4898。原版用展示值写等式会差0.0001，候选版展示未舍入值。",
+      "old": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1235,
+        "seconds": 2.068,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1739,
+        "seconds": 2.554,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "C4",
+      "skill": "共同完整样本",
+      "note": "两版短模型均用了183行。原版承认缺算，候选版首句把长模型系数填给短式，正文又承认证据不足。共同样本短式应为16.3284。",
+      "old": {
+        "score": 0,
+        "calls": 2,
+        "tokens": 1497,
+        "seconds": 2.886,
+        "retries": 0
+      },
+      "new": {
+        "score": 0,
+        "calls": 2,
+        "tokens": 1852,
+        "seconds": 3.081,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "C5",
+      "skill": "门店固定效应",
+      "note": "两版均报告两个系数，解释不变差异和时变混杂。",
+      "old": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1662,
+        "seconds": 2.983,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 2081,
+        "seconds": 3.547,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "C6",
+      "skill": "严格共线性",
+      "note": "均指出哑变量之和与常数列共线并给出可行重设。",
+      "old": {
+        "score": 1,
+        "calls": 1,
+        "tokens": 675,
+        "seconds": 1.569,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 1,
+        "tokens": 860,
+        "seconds": 1.792,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "D1",
+      "skill": "跨期推断",
+      "note": "两版按未舍入标准误复算均符合要求。展示的中间近似数不宜代回计算。",
+      "old": {
+        "score": 1,
+        "calls": 1,
+        "tokens": 588,
+        "seconds": 0.89,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 1,
+        "tokens": 780,
+        "seconds": 0.957,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "D2",
+      "skill": "组间差检验",
+      "note": "两版均区分组内显著与系数差检验，分组条数正确。",
+      "old": {
+        "score": 1,
+        "calls": 3,
+        "tokens": 2614,
+        "seconds": 6.341,
+        "retries": 1
+      },
+      "new": {
+        "score": 1,
+        "calls": 0,
+        "tokens": 0,
+        "seconds": 0.032,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "D3",
+      "skill": "政策前覆盖",
+      "note": "两版均数对两组门店，指出只有一期政策前数据，不能比较前趋势。",
+      "old": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1319,
+        "seconds": 1.983,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1661,
+        "seconds": 3.111,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "D4",
+      "skill": "负协方差",
+      "note": "原版开头答偏小、末尾答偏大，互相矛盾。候选版从负协方差和推出独立公式高估标准误。",
+      "old": {
+        "score": 0,
+        "calls": 1,
+        "tokens": 695,
+        "seconds": 1.815,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 1,
+        "tokens": 869,
+        "seconds": 1.681,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "D5",
+      "skill": "双差方向",
+      "note": "原版首句和推导符号相反。候选版方向与假设正确，四格多报一位，差分中间数应约为−0.5156。严格按展示格式计0分。",
+      "old": {
+        "score": 0,
+        "calls": 2,
+        "tokens": 1385,
+        "seconds": 2.291,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 2,
+        "tokens": 1712,
+        "seconds": 2.409,
+        "retries": 0
+      }
+    },
+    {
+      "qid": "D6",
+      "skill": "反事实",
+      "note": "两版均指出缺反事实，用假设情形说明观察到的增量不等于政策效应。",
+      "old": {
+        "score": 1,
+        "calls": 1,
+        "tokens": 701,
+        "seconds": 1.693,
+        "retries": 0
+      },
+      "new": {
+        "score": 1,
+        "calls": 1,
+        "tokens": 869,
+        "seconds": 2.389,
+        "retries": 0
+      }
+    }
+  ]
+}
